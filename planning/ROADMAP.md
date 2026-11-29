@@ -66,11 +66,11 @@
 
 **লক্ষ্য:** ব্যাকএন্ডের ভিত্তি ও MongoDB স্কিমা শতভাগ প্রস্তুত করা।
 
-- [ ] **Initialize `/server` Project Config (`server/package.json`, `server/tsconfig.json`, `server/.env.example`):**  
+- [x] **Initialize `/server` Project Config (`server/package.json`, `server/tsconfig.json`, `server/.env.example`):**  
   Express, TypeScript, Mongoose, Zod, Better Auth এবং টেস্ট রানার ইনস্টল ও কনফিগার করা (`database/SCHEMA_AND_API.md` Section 2 অনুযায়ী)।
-- [ ] **Create Typed Environment Loader (`server/src/config/env.ts`):**  
+- [x] **Create Typed Environment Loader (`server/src/config/env.ts`):**  
   Zod দিয়ে `PORT`, `MONGODB_URI`, `BETTER_AUTH_SECRET`, `QR_SIGNING_SECRET`, `CLIENT_URL` ভ্যালিডেট করা।
-- [ ] **Create MongoDB Connection & Transaction Helper (`server/src/config/db.ts`):**  
+- [x] **Create MongoDB Connection & Transaction Helper (`server/src/config/db.ts`):**  
   Mongoose কানেকশন ও MongoDB Replica Set ট্রানজেকশন সাপোর্ট সেটআপ করা (`domain/RULES.md` Section 4.2)।
 - [ ] **Create Custom Error Classes (`server/src/utils/api-error.ts`):**  
   `400`, `401`, `403`, `404`, এবং `409 Conflict` এরর হ্যান্ডেল করার জন্য স্ট্যান্ডার্ড `AppError` ক্লাস তৈরি করা (`database/SCHEMA_AND_API.md` Section 3)।
@@ -147,7 +147,7 @@
 
 **লক্ষ্য:** `PASSENGER` ও `ADMIN`-এর জন্য পরিচ্ছন্ন, রেসপন্সিভ ও রিয়েল-টাইম Frontend অ্যাপ তৈরি এবং ভেরিফায়েড Backend API-এর সাথে সংযুক্ত করা।
 
-- [ ] **Initialize `/client` Next.js App Router Project (`client/package.json`, `client/tsconfig.json`, `client/next.config.ts`):**  
+- [x] **Initialize `/client` Next.js App Router Project (`client/package.json`, `client/tsconfig.json`, `client/next.config.ts`):**  
   Next.js App Router, TypeScript, Tailwind CSS এবং QR কোড রেন্ডারিং প্যাকেজ সেটআপ করা (`database/SCHEMA_AND_API.md` Section 2)।
 - [ ] **Define Shared API TypeScript Types (`client/src/types/api.ts`):**  
   Backend REST API contract অনুযায়ী request/response interfaces (`ClassType`, `SeatStatus`, `Booking`, `ScheduleSearchResult`) ডিফাইন করা (`database/SCHEMA_AND_API.md` Section 3)।
