@@ -4,13 +4,13 @@
 > **Database:** MongoDB (Mongoose ODM)  
 > **Backend Stack:** Express + TypeScript + Mongoose + Zod + Better Auth  
 > **Frontend Stack:** Next.js (App Router) + TypeScript + Tailwind CSS  
-> **Reference:** `domain/RULES.md`
+> **Reference:** `docs/RULES.md`
 
 ---
 
 ## 1. Database Collections (ডেটাবেস কালেকশনসমূহ)
 
-`domain/RULES.md`-এর সমস্ত ডোমেইন নিয়ম বাস্তবায়নের জন্য আমাদের MongoDB ডেটাবেসে মূলত ৫টি কালেকশন থাকবে: `Users`, `Stations`, `Trains`, `Schedules`, এবং `Bookings`।
+`docs/RULES.md`-এর সমস্ত ডোমেইন নিয়ম বাস্তবায়নের জন্য আমাদের MongoDB ডেটাবেসে মূলত ৫টি কালেকশন থাকবে: `Users`, `Stations`, `Trains`, `Schedules`, এবং `Bookings`।
 
 > **Architectural Design Note (`SeatLock` + `Booking` Unified Collection):**  
 > আলাদা `SeatLocks` কালেকশন না বানিয়ে আমরা `Bookings` কালেকশনের ভেতরেই `status: "LOCKED" | "CONFIRMED" | "CANCELLED"` ব্যবহার করব। এতে একটি মাত্র query এবং transaction-এর মাধ্যমে সিটের overlap চেক করা এবং `LOCKED` থেকে `CONFIRMED`-এ রূপান্তর করা অনেক সহজ ও নিরাপদ হয়।
@@ -195,10 +195,11 @@
 
 ```text
 railway-tickets/
-├── domain/
-│   └── RULES.md
-├── database/
-│   └── SCHEMA_AND_API.md
+├── docs/
+│   ├── RULES.md
+│   ├── SCHEMA_AND_API.md
+│   ├── ROADMAP.md
+│   └── STEP_PROMPTS.md
 │
 ├── server/                                # Express + TypeScript + Mongoose + Zod + Better Auth
 │   ├── package.json

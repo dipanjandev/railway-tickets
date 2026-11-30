@@ -8,9 +8,9 @@ These rules are mandatory for all development work in the `railway-tickets` work
 
 ## 1. Blueprint First
 - Before writing or modifying any application code, always read:
-  - `domain/RULES.md`
-  - `database/SCHEMA_AND_API.md`
-  - `planning/ROADMAP.md`
+  - `docs/RULES.md`
+  - `docs/SCHEMA_AND_API.md`
+  - `docs/ROADMAP.md`
 - Ensure every collection name, field name, status enum (`SHOVON_CHAIR`, `SNIGDHA`, `AC_B`, `LOCKED`, `CONFIRMED`, `CANCELLED`, `ACTIVE`, `DELAYED`, `PASSENGER`, `ADMIN`), API path, JSON payload, and domain formula (including `existing.fromOrder < req.toOrder && existing.toOrder > req.fromOrder`) matches these blueprint documents exactly.
 
 ## 2. Tech Stack & Type Safety
@@ -24,5 +24,5 @@ These rules are mandatory for all development work in the `railway-tickets` work
 - **TTL & Expiration Enforcement:** Always pair the MongoDB TTL index on `lockExpiresAt` (`expireAfterSeconds: 0`, `partialFilterExpression: { status: "LOCKED" }`) with explicit query-time expiration checks (`lockExpiresAt > new Date()`).
 
 ## 4. Step-by-Step Execution
-- Only implement **one checklist task at a time** from `planning/ROADMAP.md` when asked by the user.
-- After completing and verifying a task, mark that exact checklist item as `[x]` in `planning/ROADMAP.md`.
+- Only implement **one checklist task at a time** from `docs/ROADMAP.md` when asked by the user.
+- After completing and verifying a task, mark that exact checklist item as `[x]` in `docs/ROADMAP.md`.

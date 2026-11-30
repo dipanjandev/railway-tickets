@@ -4,9 +4,10 @@ RailSheba is a full-stack Railway Ticket Booking System featuring **segment-awar
 
 ## Project Blueprints
 
-- [Domain Rules & Architecture (`domain/RULES.md`)](domain/RULES.md)
-- [MongoDB Schema & REST API Contract (`database/SCHEMA_AND_API.md`)](database/SCHEMA_AND_API.md)
-- [Implementation Roadmap (`planning/ROADMAP.md`)](planning/ROADMAP.md)
+- [Domain Rules & Architecture (`docs/RULES.md`)](docs/RULES.md)
+- [MongoDB Schema & REST API Contract (`docs/SCHEMA_AND_API.md`)](docs/SCHEMA_AND_API.md)
+- [Implementation Roadmap (`docs/ROADMAP.md`)](docs/ROADMAP.md)
+- [Step-by-Step Prompts (`docs/STEP_PROMPTS.md`)](docs/STEP_PROMPTS.md)
 
 ## Tech Stack
 
