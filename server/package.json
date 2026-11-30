@@ -3,13 +3,23 @@
   "version": "1.0.0",
   "description": "RailSheba Railway Ticket Booking System Backend API",
   "private": true,
-  "main": "dist/server.js",
+  "type": "module",
+  "main": "index.ts",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dipanjandev/railway-tickets.git"
+  },
+  "bugs": {
+    "url": "https://github.com/dipanjandev/railway-tickets/issues"
+  },
+  "homepage": "https://github.com/dipanjandev/railway-tickets#readme",
+  "license": "ISC",
   "dependencies": {
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
