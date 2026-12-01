@@ -19,6 +19,7 @@
 | `Schedule` | নির্দিষ্ট কোনো তারিখ ও সময়ে একটি `Train`-এর যাত্রার সূচি (trip instance)। যেমন: `2026-12-01` তারিখে সকাল ৬:৩০ মিনিটে ছাড়া `Parabat Express`। একটি `Train`-এর প্রতিদিন আলাদা আলাদা `Schedule` তৈরি হয়। |
 | `SeatLock` | কোনো যাত্রী সিট সিলেক্ট করলে পেমেন্ট সম্পন্ন করার আগ পর্যন্ত সাময়িকভাবে (`5 minutes`) সিটটি ধরে রাখার ব্যবস্থা। এটি নিশ্চিত করে যেন চেকআউট করার সময় অন্য কেউ একই সিট বুক করতে না পারে। |
 | `Booking` | পেমেন্ট সফলভাবে সম্পন্ন হওয়ার পর তৈরি হওয়া চূড়ান্ত টিকিট অর্ডার। একটি `Booking`-এ একজন `PASSENGER`, একটি `Schedule`, যাত্রার শুরু ও শেষের `Station` (`fromOrder`, `toOrder`), মোট ভাড়া এবং সর্বোচ্চ ৪টি `Seat` থাকতে পারে। |
+| `Payment` | কোনো `Booking`-এর বিপরীতে পেমেন্ট গেটওয়ে (**SSLCommerz**) লেনদেনের রেকর্ড। এতে `provider`, `providerTransactionId`, `providerValidationId`, `status` এবং সার্ভার-নির্ধারিত `amount` সংরক্ষিত থাকে। |
 | `PNR` | **Passenger Name Record** — প্রতিটি সফল `Booking`-এর জন্য তৈরি হওয়া একটি unique alphanumeric reference code। এই `PNR` দিয়েই ই-টিকিট ভেরিফাই, ডাউনলোড এবং টিকিট ক্যানসেল (`CANCELLED`) করা হয়। |
 
 ---
@@ -131,8 +132,9 @@ existing.fromOrder < req.toOrder && existing.toOrder > req.fromOrder
 ### 4.1 Server-Side Fare Calculation Only (শুধুমাত্র সার্ভার-সাইড ভাড়া গণনা)
 - ক্লায়েন্ট (Frontend / Mobile App) থেকে পাঠানো কোনো `fare`, `price`, `discount` বা `totalAmount` সার্ভার কখনোই বিশ্বাস করবে না।
 - ক্লায়েন্ট শুধু পাঠাবে: `scheduleId`, `fromStationId`, `toStationId`, এবং নির্বাচিত `seatIds`।
-- চেকআউট ও পেমেন্ট ভেরিফিকেশনের সময় **সার্ভার নিজেই** ডেটাবেস থেকে `Station`-এর দূরত্ব, `Coach`-এর `ClassType`, এবং সিস্টেমের অফিশিয়াল রেট অনুযায়ী `totalFare` নতুন করে হিসাব করবে। এতে কোনো ব্যবহারকারী request payload পরিবর্তন (tampering) করে কম দামে টিকিট কিনতে পারবে না।
-- এছাড়া প্রতিটি API-তে Role-based Access Control (`PASSENGER` vs `ADMIN`) এবং ownership check বাধ্যতামূলক থাকবে (যেমন: এক যাত্রী অন্য যাত্রীর `PNR` বা `Booking` দেখতে বা বাতিল করতে পারবেন না)।
+- চেকআউট ও পেমেন্ট ভেরিফিকেশনের সময় **সার্ভার নিজেই** ডেটাবেস থেকে `Station`-এর দূরত্ব, `Coach`-এর `ClassType`, এবং সিস্টেমের অফিশিয়াল রেট অনুযায়ী `totalFare` নতুন করে হিসাব করবে এবং **SSLCommerz** সেশন তৈরি করার সময় সেই সার্ভার-হিসাবকৃত `amount` পাঠাবে। এতে কোনো ব্যবহারকারী request payload পরিবর্তন (tampering) করে কম দামে টিকিট কিনতে পারবে না।
+- SSLCommerz থেকে IPN/Success callback আসার পর সার্ভার অবশ্যই `providerValidationId` (`val_id`) ব্যবহার করে SSLCommerz Validation API-তে সার্ভার-টু-সার্ভার যাচাই করবে এবং নিশ্চিত করবে যে গেটওয়ের পরিশোধিত `amount` ও `currency` (`BDT`) আমাদের `Payments` রেকর্ডের সাথে হুবহু মিলেছে।
+- এছাড়া প্রতিটি API-তে Role-based Access Control (`PASSENGER` vs `ADMIN`) এবং ownership check বাধ্যতামূলক থাকবে (যেমন: এক যাত্রী অন্য যাত্রীর `PNR`, `Booking`, বা `Payment` দেখতে বা বাতিল করতে পারবেন না)।
 
 ### 4.2 Preventing Double-Booking under Concurrency (একই সময়ে দুইজনের সিট ক্লিক প্রতিরোধ)
 যদি দুইজন `PASSENGER` (User A এবং User B) ঠিক একই মিলিসেকেন্ডে একই `Schedule` ও ওভারল্যাপিং সেগমেন্টের একই সিট (`Seat S1`) লক বা বুক করার চেষ্টা করেন, তবে সিস্টেম **Database Transaction + Atomic Locking** ব্যবহার করে double-booking ১০০% প্রতিরোধ করবে:

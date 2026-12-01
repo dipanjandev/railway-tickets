@@ -26,7 +26,7 @@
 [Step 5: Core Search & Atomic Seat Locking Services + Concurrency Test]
                                    │
                                    ▼
-[Step 6: Better Auth, RBAC Middleware & Admin APIs (/api/admin/*)]
+[Step 6: Better Auth, RBAC Middleware & Admin APIs (/api/v1/admin/*)]
                                    │
                                    ▼
 [Step 7: Verified Backend REST API Ready (Integration / API Verification)]
@@ -84,8 +84,10 @@
   `routeStops` (`StopOrder`, `distanceFromOrigin`), `coaches` (`ClassType`: `SHOVON_CHAIR`, `SNIGDHA`, `AC_B`), এবং `fareConfig` embedded schema সহ তৈরি করা (`docs/SCHEMA_AND_API.md` Section 1.3; `docs/RULES.md` Section 1 & 2.3)।
 - [ ] **Implement `Schedules` Mongoose Model (`server/src/models/schedule.model.ts`):**  
   `{ trainId: 1, journeyDate: 1 }` unique compound index এবং `status` (`"ACTIVE" | "DELAYED" | "CANCELLED"`) সহ তৈরি করা (`docs/SCHEMA_AND_API.md` Section 1.4)।
-- [ ] **Implement `Bookings` Mongoose Model & Critical Indexes (`server/src/models/booking.model.ts`):**  
+- [ ] **Implement `Bookings` Mongoose Model & Critical Indexes (`server/src/modules/booking/booking.model.ts`):**  
   `lockExpiresAt`-এর ওপর MongoDB TTL index (`expireAfterSeconds: 0`, `partialFilterExpression: { status: "LOCKED" }`), Segment Overlap compound index, User Seat Limit index এবং `pnr` partial unique index যুক্ত করা (`docs/SCHEMA_AND_API.md` Section 1.5; `docs/RULES.md` Section 2.2)।
+- [ ] **Implement `Payments` Mongoose Model for SSLCommerz (`server/src/modules/payment/payment.model.ts`):**  
+  `bookingId`, `userId`, `provider` (`"SSLCOMMERZ"`), `providerTransactionId` (`unique`), `providerValidationId` (`sparse unique`), `status` (`"INITIATED" | "PAID" | "FAILED" | "CANCELLED" | "REFUNDED"`), `amount`, `currency`, `bankTransactionId`, `cardType`, `paidAt` ফিল্ড ও ইনডেক্স যুক্ত করা (`docs/SCHEMA_AND_API.md` Section 1.6)।
 - [ ] **Create Database Seed Script (`server/src/scripts/seed.ts`):**  
   `Dhaka (1) -> Bhairab (2) -> Sylhet (3)` রুট, `Parabat Express` (`709`), ৩টি `ClassType`-এর কোচ, আজকের/আগামীকালের `Schedule`, এবং টেস্ট `ADMIN` ও `PASSENGER` অ্যাকাউন্ট তৈরি করা (`docs/RULES.md` Section 2.1)।
 
@@ -102,19 +104,21 @@
 - [ ] **Create PNR & QR Token Generator (`server/src/utils/pnr-generator.ts`):**  
   10-character unique `PNR` এবং HMAC/JWT-ভিত্তিক verifiable `qrToken` তৈরি করা (`docs/RULES.md` Section 1 & 3.1)।
 - [ ] **Create Train Search & Seat Map Validators (`server/src/modules/trains/train.validator.ts`):**  
-  `GET /api/trains/search` এবং `GET /api/trains/:scheduleId/seats` query params ভ্যালিডেশনের জন্য Zod স্কিমা (`docs/SCHEMA_AND_API.md` Section 3.2)।
+  `GET /api/v1/trains/search` এবং `GET /api/v1/trains/:scheduleId/seats` query params ভ্যালিডেশনের জন্য Zod স্কিমা (`docs/SCHEMA_AND_API.md` Section 3.2)।
 - [ ] **Implement Train Search & Live Seat Map Service (`server/src/modules/trains/train.service.ts`):**  
   Segment overlap এবং `status === "CONFIRMED" || (status === "LOCKED" && lockExpiresAt > now)` ফিল্টার ব্যবহার করে প্রতি `ClassType`-এ খালি সিটের সংখ্যা ও লাইভ সিট ম্যাপ (`AVAILABLE` / `LOCKED` / `BOOKED`) হিসাব করা (`docs/RULES.md` Section 2.1 & 2.2)।
 - [ ] **Create Train Controller & Routes (`server/src/modules/trains/train.controller.ts`, `server/src/modules/trains/train.routes.ts`):**  
-  `GET /api/trains/search` এবং `GET /api/trains/:scheduleId/seats` endpoint এক্সপোজ করা (`docs/SCHEMA_AND_API.md` Section 3.2)।
+  `GET /api/v1/trains/search` এবং `GET /api/v1/trains/:scheduleId/seats` endpoint এক্সপোজ করা (`docs/SCHEMA_AND_API.md` Section 3.2)।
 - [ ] **Create Booking Validators (`server/src/modules/bookings/booking.validator.ts`):**  
   `lock` (সর্বোচ্চ ৪টি সিট, কোনো client-sent fare ফিল্ড গ্রহণ করবে না), `confirm`, এবং `cancel` রিকোয়েস্ট ভ্যালিডেশন (`docs/RULES.md` Section 2.3 & 4.1; `docs/SCHEMA_AND_API.md` Section 3.3)।
 - [ ] **Implement Atomic Booking & Seat Locking Service (`server/src/modules/bookings/booking.service.ts`):**  
   - `lockSeats`: MongoDB `session.withTransaction()`-এর ভেতরে প্রতি `Schedule`-এ ইউজারের max 4 seats লিমিট চেক, segment overlap চেক, `409 Conflict` (`SEAT_CONFLICT`) থ্রো করা, সার্ভার-সাইড ভাড়া হিসাব এবং `lockExpiresAt = now + 5 minutes` দিয়ে `LOCKED` ডকুমেন্ট সেভ করা (`docs/RULES.md` Section 2.2, 2.3, 4.1, 4.2)।
   - `confirmBooking`: লকের ownership ও `lockExpiresAt > now` যাচাই করে `status: "CONFIRMED"`, `pnr`, `qrToken` সেট করা এবং `lockExpiresAt` `$unset` করা (`docs/SCHEMA_AND_API.md` Section 1.5 & 3.3)।
   - `getMyTickets` & `cancelBookingByPnr`: টিকিট তালিকা এবং `departureAt`-এর আগে `CONFIRMED` টিকিট `CANCELLED` করে সিট রিলিজ ও `refundAmount` হিসাব করা (`docs/RULES.md` Section 2.3)।
-- [ ] **Create Booking Controller & Routes (`server/src/modules/bookings/booking.controller.ts`, `server/src/modules/bookings/booking.routes.ts`):**  
-  `POST /api/bookings/lock`, `POST /api/bookings/confirm`, `GET /api/bookings/my-tickets`, এবং `POST /api/bookings/:pnr/cancel` যুক্ত করা (`docs/SCHEMA_AND_API.md` Section 3.3)।
+- [ ] **Create Booking Controller & Routes (`server/src/modules/booking/booking.controller.ts`, `server/src/modules/booking/booking.route.ts`):**  
+  `POST /api/v1/bookings/lock`, `POST /api/v1/bookings/confirm`, `GET /api/v1/bookings/my-tickets`, এবং `POST /api/v1/bookings/:pnr/cancel` যুক্ত করা (`docs/SCHEMA_AND_API.md` Section 3.3)।
+- [ ] **Implement SSLCommerz Payment Client, Service & Routes (`server/src/modules/payment/sslcommerz.client.ts`, `server/src/modules/payment/payment.service.ts`, `server/src/modules/payment/payment.controller.ts`, `server/src/modules/payment/payment.routes.ts`):**  
+  `POST /api/v1/payments/initiate` (সার্ভার-সাইড `amount` দিয়ে সেশন শুরু), `POST /api/v1/payments/sslcommerz/ipn` (`providerValidationId` দিয়ে SSLCommerz Validation API ভেরিফাই করে atomic transaction-এ `Payments` `PAID` ও `Booking` `CONFIRMED` করা), এবং `GET /api/v1/payments` যুক্ত করা (`docs/SCHEMA_AND_API.md` Section 1.6 & 3.4)।
 - [ ] **Write & Pass Concurrency + Domain Automated Tests (`server/tests/concurrency.test.ts`):**  
   - `Promise.all` দিয়ে দুইজন ইউজারের ঠিক একই মুহূর্তে একই `Seat` লক করার চেষ্টা টেস্ট করা (১ জন `201 Created`, ১ জন `409 Conflict`) (`docs/RULES.md` Section 4.2)।
   - `Dhaka -> Bhairab` বুক থাকার পরও `Bhairab -> Sylhet` বুক করা যায় কি না এবং `Dhaka -> Sylhet` ব্লক হয় কি না তা যাচাই করা (`docs/RULES.md` Section 2.1)।
@@ -137,9 +141,9 @@
 - [ ] **Implement Admin Service (`server/src/modules/admin/admin.service.ts`):**  
   Stations CRUD, Trains & Coaches CRUD (`DUPLICATE_STATION_CODE`, `DUPLICATE_TRAIN_NUMBER` হ্যান্ডলিং), এবং Daily Schedules তৈরি ও `status` (`ACTIVE` / `DELAYED` / `CANCELLED`) আপডেট লজিক (`docs/RULES.md` Section 3.2; `docs/SCHEMA_AND_API.md` Section 3.4)।
 - [ ] **Create Admin Controller & Routes (`server/src/modules/admin/admin.controller.ts`, `server/src/modules/admin/admin.routes.ts`):**  
-  `/api/admin/stations`, `/api/admin/trains`, `/api/admin/trains/:trainId/coaches`, এবং `/api/admin/schedules` endpoint-গুলো `requireRole("ADMIN")` দিয়ে প্রটেক্ট করা (`docs/SCHEMA_AND_API.md` Section 3.4)।
+  `/api/v1/admin/stations`, `/api/v1/admin/trains`, `/api/v1/admin/trains/:trainId/coaches`, এবং `/api/v1/admin/schedules` endpoint-গুলো `requireRole("ADMIN")` দিয়ে প্রটেক্ট করা (`docs/SCHEMA_AND_API.md` Section 3.4)।
 - [ ] **Wire Up Express App & Server Bootstrap (`server/src/app.ts`, `server/src/server.ts`):**  
-  CORS (`credentials: true`), `/api/auth/*` Better Auth handler, `/api/trains`, `/api/bookings`, `/api/admin` রাউট এবং global error middleware যুক্ত করে সম্পূর্ণ API ভেরিফাই করা (`docs/SCHEMA_AND_API.md` Section 2 & 3)।
+  CORS (`credentials: true`), `/api/auth/*` Better Auth handler, `/api/v1/trains`, `/api/v1/bookings`, `/api/v1/admin` রাউট এবং global error middleware যুক্ত করে সম্পূর্ণ API ভেরিফাই করা (`docs/SCHEMA_AND_API.md` Section 2 & 3)।
 
 ---
 
@@ -160,10 +164,10 @@
 - [ ] **Build Home & Train Search Flow (`client/src/components/search/SearchForm.tsx`, `client/src/components/search/TrainResultCard.tsx`, `client/src/app/page.tsx`, `client/src/app/search/page.tsx`):**  
   `fromStation`, `toStation`, `journeyDate` দিয়ে সার্চ এবং প্রতি `ClassType`-এ live `availableSeats` ও `farePerSeat` প্রদর্শন (`docs/RULES.md` Section 3.1; `docs/SCHEMA_AND_API.md` Section 3.2)।
 - [ ] **Build Live Segment Seat Map (`client/src/components/seat-map/CoachTabs.tsx`, `client/src/components/seat-map/SeatGrid.tsx`, `client/src/components/seat-map/SeatLegend.tsx`, `client/src/app/trains/[scheduleId]/seats/page.tsx`):**  
-  `AVAILABLE`, `LOCKED`, `BOOKED` রঙ-ভিত্তিক সিট ম্যাপ, সর্বোচ্চ ৪টি সিট সিলেকশন লিমিট (UI guard), এবং `POST /api/bookings/lock` কল করে চেকআউটে যাওয়া (`docs/RULES.md` Section 2.3 & 3.1)।
+  `AVAILABLE`, `LOCKED`, `BOOKED` রঙ-ভিত্তিক সিট ম্যাপ, সর্বোচ্চ ৪টি সিট সিলেকশন লিমিট (UI guard), এবং `POST /api/v1/bookings/lock` কল করে চেকআউটে যাওয়া (`docs/RULES.md` Section 2.3 & 3.1)।
 - [ ] **Build 5-Minute Countdown Checkout (`client/src/components/checkout/CountdownTimer.tsx`, `client/src/components/checkout/FareSummary.tsx`, `client/src/app/checkout/[bookingId]/page.tsx`):**  
-  সার্ভারের `lockExpiresAt` অনুযায়ী রিয়েল-টাইম ৫ মিনিটের কাউন্টডাউন টাইমার, সার্ভার-ক্যালকুলেটেড `fareBreakdown` ডিসপ্লে, এবং পেমেন্ট কনফার্ম (`POST /api/bookings/confirm`) ও মেয়াদ শেষ হলে auto-redirect (`docs/RULES.md` Section 2.2 & 3.1)।
+  সার্ভারের `lockExpiresAt` অনুযায়ী রিয়েল-টাইম ৫ মিনিটের কাউন্টডাউন টাইমার, সার্ভার-ক্যালকুলেটেড `fareBreakdown` ডিসপ্লে, এবং পেমেন্ট কনফার্ম (`POST /api/v1/bookings/confirm`) ও মেয়াদ শেষ হলে auto-redirect (`docs/RULES.md` Section 2.2 & 3.1)।
 - [ ] **Build My Tickets, QR E-Ticket & Cancellation UI (`client/src/components/tickets/QRCodeView.tsx`, `client/src/components/tickets/ETicketCard.tsx`, `client/src/components/tickets/CancelDialog.tsx`, `client/src/app/my-tickets/page.tsx`):**  
-  `PNR`, `qrToken` থেকে QR Code প্রদর্শন ও প্রিন্ট/ডাউনলোড ভিউ এবং `POST /api/bookings/:pnr/cancel` ডায়ালগ (`docs/RULES.md` Section 2.3 & 3.1)।
+  `PNR`, `qrToken` থেকে QR Code প্রদর্শন ও প্রিন্ট/ডাউনলোড ভিউ এবং `POST /api/v1/bookings/:pnr/cancel` ডায়ালগ (`docs/RULES.md` Section 2.3 & 3.1)।
 - [ ] **Build Admin Dashboard Pages (`client/src/app/admin/layout.tsx`, `client/src/app/admin/stations/page.tsx`, `client/src/app/admin/trains/page.tsx`, `client/src/app/admin/schedules/page.tsx`):**  
   শুধুমাত্র `ADMIN` রোলের জন্য Stations, Trains & Coaches (`StopOrder`, `ClassType`), এবং Daily Schedules ম্যানেজমেন্ট প্যানেল (`docs/RULES.md` Section 3.2; `docs/SCHEMA_AND_API.md` Section 3.4)।

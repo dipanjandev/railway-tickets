@@ -10,7 +10,7 @@
 
 ## 1. Database Collections (ডেটাবেস কালেকশনসমূহ)
 
-`docs/RULES.md`-এর সমস্ত ডোমেইন নিয়ম বাস্তবায়নের জন্য আমাদের MongoDB ডেটাবেসে মূলত ৫টি কালেকশন থাকবে: `Users`, `Stations`, `Trains`, `Schedules`, এবং `Bookings`।
+`docs/RULES.md`-এর সমস্ত ডোমেইন নিয়ম এবং **SSLCommerz** পেমেন্ট গেটওয়ে ইন্টিগ্রেশন বাস্তবায়নের জন্য আমাদের MongoDB ডেটাবেসে মূলত ৬টি কালেকশন থাকবে: `Users`, `Stations`, `Trains`, `Schedules`, `Bookings`, এবং `Payments`।
 
 > **Architectural Design Note (`SeatLock` + `Booking` Unified Collection):**  
 > আলাদা `SeatLocks` কালেকশন না বানিয়ে আমরা `Bookings` কালেকশনের ভেতরেই `status: "LOCKED" | "CONFIRMED" | "CANCELLED"` ব্যবহার করব। এতে একটি মাত্র query এবং transaction-এর মাধ্যমে সিটের overlap চেক করা এবং `LOCKED` থেকে `CONFIRMED`-এ রূপান্তর করা অনেক সহজ ও নিরাপদ হয়।
@@ -189,6 +189,36 @@
 
 ---
 
+### 1.6 `Payments` Collection (SSLCommerz Payment Gateway Integration)
+
+`Bookings`-এ সিট `LOCKED` হওয়ার পর যাত্রী যখন **SSLCommerz** দিয়ে টাকা পরিশোধ করেন, তখন প্রতিটি পেমেন্ট চেষ্টার (attempt) সম্পূর্ণ তথ্য ও গেটওয়ে ভ্যালিডেশন রেকর্ড এই কালেকশনে সংরক্ষিত থাকে।
+
+| Field | TypeScript Type | Required | Description (সহজ বাংলা ব্যাখ্যা) |
+| :--- | :--- | :--- | :--- |
+| `_id` | `Types.ObjectId` | Yes (Auto) | প্রতিটি পেমেন্ট রেকর্ডের unique MongoDB ID। |
+| `bookingId` | `Types.ObjectId` | Yes (**Ref -> `Bookings`**) | কোন বুকিংয়ের বিপরীতে এই পেমেন্ট করা হচ্ছে। |
+| `userId` | `Types.ObjectId` | Yes (**Ref -> `Users`**) | যে `PASSENGER` পেমেন্টটি শুরু করেছেন (ownership চেকের জন্য)। |
+| `provider` | `"SSLCOMMERZ"` | Yes (Default: `"SSLCOMMERZ"`) | কোন পেমেন্ট গেটওয়ের মাধ্যমে লেনদেন হচ্ছে। |
+| `providerTransactionId` | `string` | Yes | আমাদের সার্ভার থেকে তৈরি unique transaction ID (যেমন `"RS_TXN_1733069000_A1B2"`), যা SSLCommerz-এ `tran_id` হিসেবে পাঠানো হয়। |
+| `providerValidationId` | `string \| undefined` | Conditional | পেমেন্ট সফল হলে SSLCommerz থেকে পাওয়া `val_id`। এই ID দিয়ে সার্ভার SSLCommerz Order Validation API কল করে পেমেন্ট সত্যতা যাচাই করে। |
+| `sessionKey` | `string \| undefined` | No | SSLCommerz Session API থেকে পাওয়া `sessionkey`। |
+| `status` | `"INITIATED" \| "PAID" \| "FAILED" \| "CANCELLED" \| "REFUNDED"` | Yes (Default: `"INITIATED"`) | পেমেন্টের বর্তমান অবস্থা। |
+| `amount` | `number` | Yes | সার্ভারের হিসাব করা `Booking.fareBreakdown.totalFare` (কখনোই ক্লায়েন্ট থেকে নেওয়া হয় না)। |
+| `currency` | `"BDT"` | Yes (Default: `"BDT"`) | লেনদেনের মুদ্রা। |
+| `bankTransactionId` | `string \| undefined` | No | SSLCommerz থেকে পাওয়া `bank_tran_id` (ভবিষ্যতে অটো-রিফান্ড API কল করার জন্য প্রয়োজনীয়)। |
+| `cardType` | `string \| undefined` | No | যাত্রী কোন মাধ্যমে টাকা দিয়েছেন (যেমন `"BKASH-BKash"`, `"NAGAD-Nagad"`, `"VISA-BRAC"`)। |
+| `paidAt` | `Date \| undefined` | No | SSLCommerz Validation API-তে পেমেন্ট `PAID` হিসেবে নিশ্চিত হওয়ার সময়। |
+| `createdAt` | `Date` | Yes (Auto) | পেমেন্ট শুরু (`INITIATED`) করার সময়। |
+| `updatedAt` | `Date` | Yes (Auto) | সর্বশেষ আপডেটের সময়। |
+
+**Relationships & Indexes (`Payments`):**
+- **Unique Index:** `{ providerTransactionId: 1 }` (`unique: true`) — প্রতিটি `tran_id` অবশ্যই স্বতন্ত্র হবে।
+- **Sparse Unique Index:** `{ providerValidationId: 1 }` (`unique: true`, `sparse: true`) — একই SSLCommerz `val_id` ব্যবহার করে ডুপ্লিকেট বা replay attack আটকানোর জন্য।
+- **Query Index:** `{ bookingId: 1, createdAt: -1 }` — নির্দিষ্ট বুকিংয়ের পেমেন্ট স্ট্যাটাস ও ইতিহাস দেখার জন্য।
+- **User History Index:** `{ userId: 1, createdAt: -1 }` — নির্দিষ্ট যাত্রীর পেমেন্ট তালিকা দেখার জন্য।
+
+---
+
 ## 2. System Architecture & Folder Structure (সিস্টেম আর্কিটেকচার ও ফোল্ডার কাঠামো)
 
 পুরো প্রজেক্টটি Monorepo-স্টাইলে দুটি স্বতন্ত্র অংশে বিভক্ত থাকবে: `/server` (Backend API) এবং `/client` (Frontend Web App)।
@@ -201,22 +231,16 @@ railway-tickets/
 │   ├── ROADMAP.md
 │   └── STEP_PROMPTS.md
 │
-├── server/                                # Express + TypeScript + Mongoose + Zod + Better Auth
+├── server/                                # Express + TypeScript + Mongoose + Zod + Better Auth (Modular /api/v1)
 │   ├── package.json
 │   ├── tsconfig.json
-│   ├── .env.example
+│   ├── .env.example                       # Includes PORT, MONGO_URI, CLIENT_URL, BETTER_AUTH_*, SSLCOMMERZ_*
 │   └── src/
 │       ├── config/
 │       │   ├── env.ts                     # Zod-validated environment variables
 │       │   ├── db.ts                      # MongoDB connection & replica-set/transaction helper
 │       │   └── auth.ts                    # Better Auth configuration (MongoDB adapter + role plugin)
-│       ├── models/
-│       │   ├── user.model.ts
-│       │   ├── station.model.ts
-│       │   ├── train.model.ts
-│       │   ├── schedule.model.ts
-│       │   └── booking.model.ts           # Includes TTL partial index & compound indexes
-│       ├── middlewares/
+│       ├── middleware/
 │       │   ├── auth.middleware.ts         # requireAuth & requireRole("PASSENGER" | "ADMIN")
 │       │   ├── validate.middleware.ts     # Generic Zod request body/query/params validator
 │       │   └── error.middleware.ts        # Global error handler (400, 401, 403, 404, 409, 500)
@@ -225,23 +249,42 @@ railway-tickets/
 │       │   ├── fare-calculator.ts         # Server-side dynamic fare calculation only
 │       │   ├── pnr-generator.ts           # Cryptographically random unique PNR & QR token signer
 │       │   └── api-error.ts               # Custom AppError / ConflictError classes
+│       ├── routes/
+│       │   └── index.ts                   # Central /api/v1 router combining all feature modules
 │       ├── modules/
-│       │   ├── trains/
+│       │   ├── train/
+│       │   │   ├── train.model.ts         # Trains Mongoose model + ITrain types
 │       │   │   ├── train.validator.ts     # Zod schemas for search & seat map queries
 │       │   │   ├── train.service.ts       # Search matching schedules + live segment seat availability
 │       │   │   ├── train.controller.ts
-│       │   │   └── train.routes.ts        # GET /api/trains/search, GET /api/trains/:scheduleId/seats
-│       │   ├── bookings/
+│       │   │   └── train.route.ts         # /api/v1/trains/*
+│       │   ├── availability/
+│       │   │   ├── availability.service.ts
+│       │   │   ├── availability.controller.ts
+│       │   │   └── availability.route.ts  # /api/v1/availability/*
+│       │   ├── booking/
+│       │   │   ├── booking.model.ts       # Bookings model (TTL index on lockExpiresAt + overlap indexes)
 │       │   │   ├── booking.validator.ts   # Zod schemas for lock, confirm, cancel
 │       │   │   ├── booking.service.ts     # Atomic MongoDB transactions (lock, confirm, cancel, list)
 │       │   │   ├── booking.controller.ts
-│       │   │   └── booking.routes.ts      # /api/bookings/*
+│       │   │   └── booking.route.ts       # /api/v1/bookings/*
+│       │   ├── payment/
+│       │   │   ├── payment.model.ts       # Payments model (SSLCommerz fields & indexes)
+│       │   │   ├── sslcommerz.client.ts   # SSLCommerz Session Initiate & Order Validation API client
+│       │   │   ├── payment.validator.ts   # Zod schemas for initiate & IPN/callback payloads
+│       │   │   ├── payment.service.ts     # Payment init, server-to-server validation & booking confirm
+│       │   │   ├── payment.controller.ts
+│       │   │   └── payment.routes.ts      # /api/v1/payments/*
 │       │   └── admin/
+│       │       ├── station.model.ts       # Stations Mongoose model
+│       │       ├── schedule.model.ts      # Schedules Mongoose model
 │       │       ├── admin.validator.ts     # Zod schemas for Stations, Trains, Coaches, Schedules
 │       │       ├── admin.service.ts
 │       │       ├── admin.controller.ts
-│       │       └── admin.routes.ts        # /api/admin/* (Protected by requireRole("ADMIN"))
-│       ├── app.ts                         # Express app setup, CORS, Better Auth handler, routes
+│       │       └── admin.routes.ts        # /api/v1/admin/* (Protected by requireRole("ADMIN"))
+│       ├── scripts/
+│       │   └── seed.ts                    # Idempotent seed data (Dhaka -> Bhairab -> Sylhet)
+│       ├── app.ts                         # Express app setup, CORS, express.json(), Better Auth, /api/v1
 │       └── server.ts                      # HTTP server bootstrap & graceful shutdown
 │
 └── client/                                # Next.js App Router + TypeScript + Tailwind CSS
@@ -379,7 +422,7 @@ Better Auth লাইব্রেরি `/api/auth/*` রুটে সেশন-
 যাত্রার তারিখ ও স্টেশন অনুযায়ী ট্রেন, সেগমেন্টের ভাড়া এবং প্রতিটি `ClassType`-এ ঠিক কতটি সিট খালি আছে তা দেখায়।
 
 - **Method:** `GET`
-- **Path:** `/api/trains/search?fromStationId=674a...01&toStationId=674a...03&journeyDate=2026-12-01`
+- **Path:** `/api/v1/trains/search?fromStationId=674a...01&toStationId=674a...03&journeyDate=2026-12-01`
 - **Auth Role:** `Public`
 - **Request JSON:** *(Query Parameters only — no body)*
   - `fromStationId`: `string` (Required, valid ObjectId)
@@ -445,7 +488,7 @@ Better Auth লাইব্রেরি `/api/auth/*` রুটে সেশন-
 নির্দিষ্ট `Schedule` ও সেগমেন্টের জন্য প্রতিটি `Coach` ও তার সিটগুলোর রিয়েল-টাইম স্ট্যাটাস (`AVAILABLE`, `LOCKED`, `BOOKED`) রিটার্ন করে।
 
 - **Method:** `GET`
-- **Path:** `/api/trains/:scheduleId/seats?fromStationId=674a...01&toStationId=674a...03`
+- **Path:** `/api/v1/trains/:scheduleId/seats?fromStationId=674a...01&toStationId=674a...03`
 - **Auth Role:** `Public`
 - **Request JSON:** *(Query Parameters only)*
 - **Success Response (`200 OK`):**
@@ -490,7 +533,7 @@ Better Auth লাইব্রেরি `/api/auth/*` রুটে সেশন-
 সিট সিলেক্ট করে চেকআউট শুরু করার সময় ৫ মিনিটের জন্য `SeatLock` তৈরি করে। এই endpoint-এ অবশ্যই database transaction ও atomic overlap check চলবে।
 
 - **Method:** `POST`
-- **Path:** `/api/bookings/lock`
+- **Path:** `/api/v1/bookings/lock`
 - **Auth Role:** `PASSENGER` (Authenticated)
 - **Request JSON:** *(লক্ষ্য করুন: ক্লায়েন্ট কখনোই কোনো `fare` বা `price` পাঠাবে না)*
   ```json
@@ -552,7 +595,7 @@ Better Auth লাইব্রেরি `/api/auth/*` রুটে সেশন-
 ৫ মিনিটের লক মেয়াদ শেষ হওয়ার আগে পেমেন্ট ভেরিফাই করে `Booking`-কে `CONFIRMED` করে এবং `PNR` ও `qrToken` তৈরি করে।
 
 - **Method:** `POST`
-- **Path:** `/api/bookings/confirm`
+- **Path:** `/api/v1/bookings/confirm`
 - **Auth Role:** `PASSENGER` (Authenticated — must own the lock)
 - **Request JSON:**
   ```json
@@ -602,7 +645,7 @@ Better Auth লাইব্রেরি `/api/auth/*` রুটে সেশন-
 লগইন করা `PASSENGER`-এর নিজের সকল `CONFIRMED` ও `CANCELLED` টিকিটের তালিকা রিটার্ন করে।
 
 - **Method:** `GET`
-- **Path:** `/api/bookings/my-tickets`
+- **Path:** `/api/v1/bookings/my-tickets`
 - **Auth Role:** `PASSENGER` (Authenticated)
 - **Request JSON:** *(None)*
 - **Success Response (`200 OK`):**
@@ -647,7 +690,7 @@ Better Auth লাইব্রেরি `/api/auth/*` রুটে সেশন-
 যাত্রার সময়ের আগে নিজের `CONFIRMED` টিকিট বাতিল করে এবং সিটগুলো পুনরায় `AVAILABLE` করে।
 
 - **Method:** `POST`
-- **Path:** `/api/bookings/:pnr/cancel`
+- **Path:** `/api/v1/bookings/:pnr/cancel`
 - **Auth Role:** `PASSENGER` (Authenticated — must own the ticket)
 - **Request JSON:** `{}` *(No body required)*
 - **Success Response (`200 OK`):**
@@ -675,13 +718,126 @@ Better Auth লাইব্রেরি `/api/auth/*` রুটে সেশন-
 
 ---
 
-### 3.4 Admin Endpoints (`/api/admin/*`)
+### 3.4 Payment Endpoints — SSLCommerz (`/api/v1/payments/*`)
+
+#### 1) Initiate SSLCommerz Payment Session
+যাত্রীর `LOCKED` বুকিংয়ের জন্য সার্ভার থেকেই `totalFare` নিয়ে **SSLCommerz** সেশন তৈরি করে, `Payments` কালেকশনে `status: "INITIATED"` ডকুমেন্ট সেভ করে এবং চেকআউটে পাঠানোর জন্য `gatewayUrl` রিটার্ন করে।
+
+- **Method:** `POST`
+- **Path:** `/api/v1/payments/initiate`
+- **Auth Role:** `PASSENGER` (Authenticated — must own the locked booking)
+- **Request JSON:** *(ক্লায়েন্ট কখনোই `amount` পাঠাবে না—সার্ভার `Booking.fareBreakdown.totalFare` থেকে নেবে)*
+  ```json
+  {
+    "bookingId": "674c90000000000000000501"
+  }
+  ```
+- **Success Response (`201 Created`):**
+  ```json
+  {
+    "success": true,
+    "data": {
+      "paymentId": "674d10000000000000000801",
+      "bookingId": "674c90000000000000000501",
+      "provider": "SSLCOMMERZ",
+      "providerTransactionId": "RS_TXN_1733069000_A1B2",
+      "amount": 790,
+      "currency": "BDT",
+      "status": "INITIATED",
+      "gatewayUrl": "https://sandbox.sslcommerz.com/EasyCheckOut/testcde..."
+    }
+  }
+  ```
+- **Error Response (`409 Conflict` — Lock Expired or Already Paid):**
+  ```json
+  {
+    "success": false,
+    "error": {
+      "code": "LOCK_EXPIRED",
+      "message": "Seat lock has expired or booking is not in LOCKED state."
+    }
+  }
+  ```
+
+#### 2) SSLCommerz IPN / Validation Callback
+SSLCommerz পেমেন্ট সম্পন্ন হওয়ার পর সার্ভার-টু-সার্ভার IPN (`tran_id`, `val_id`) পাঠালে আমাদের সার্ভার SSLCommerz Validation API-তে কল করে পেমেন্ট নিশ্চিত করে এবং একটি **MongoDB Transaction**-এর ভেতরে `Payments` (`PAID`) ও `Bookings` (`CONFIRMED` + `PNR` + `qrToken`) আপডেট করে।
+
+- **Method:** `POST`
+- **Path:** `/api/v1/payments/sslcommerz/ipn`
+- **Auth Role:** `Public` *(Verified strictly server-to-server via SSLCommerz Validation API using `val_id` + `amount` + `currency` check)*
+- **Request Form/JSON (From SSLCommerz):**
+  ```json
+  {
+    "tran_id": "RS_TXN_1733069000_A1B2",
+    "val_id": "2412012154120abc123def",
+    "amount": "790.00",
+    "currency": "BDT",
+    "status": "VALID",
+    "bank_tran_id": "241201215412998877",
+    "card_type": "BKASH-BKash"
+  }
+  ```
+- **Success Response (`200 OK`):**
+  ```json
+  {
+    "success": true,
+    "data": {
+      "providerTransactionId": "RS_TXN_1733069000_A1B2",
+      "providerValidationId": "2412012154120abc123def",
+      "paymentStatus": "PAID",
+      "bookingStatus": "CONFIRMED",
+      "pnr": "RS8K4M92PL"
+    }
+  }
+  ```
+- **Error Response (`409 Conflict` — Amount Mismatch / Expired Lock):**
+  ```json
+  {
+    "success": false,
+    "error": {
+      "code": "PAYMENT_VALIDATION_FAILED",
+      "message": "Gateway amount mismatch or lock expired before payment confirmation."
+    }
+  }
+  ```
+
+*(নোট: ব্রাউজার রিডাইরেক্ট হ্যান্ডেল করার জন্য পাশাপাশি `POST /api/v1/payments/sslcommerz/success`, `POST /api/v1/payments/sslcommerz/fail`, এবং `POST /api/v1/payments/sslcommerz/cancel` এন্ডপয়েন্ট থাকবে, যা ইউজারকে ফ্রন্টএন্ডের `/checkout/[bookingId]` বা `/my-tickets` পেজে রিডাইরেক্ট করবে।)*
+
+#### 3) List Payments (Own History or Admin Audit)
+- **Method:** `GET`
+- **Path:** `/api/v1/payments`
+- **Auth Role:** `PASSENGER` (শুধু নিজের পেমেন্ট দেখতে পাবেন) বা `ADMIN` (সব পেমেন্ট দেখতে পাবেন)
+- **Success Response (`200 OK`):**
+  ```json
+  {
+    "success": true,
+    "data": {
+      "payments": [
+        {
+          "_id": "674d10000000000000000801",
+          "bookingId": "674c90000000000000000501",
+          "provider": "SSLCOMMERZ",
+          "providerTransactionId": "RS_TXN_1733069000_A1B2",
+          "providerValidationId": "2412012154120abc123def",
+          "status": "PAID",
+          "amount": 790,
+          "currency": "BDT",
+          "paidAt": "2026-12-01T15:55:00.000Z"
+        }
+      ]
+    }
+  }
+  ```
+
+---
+
+### 3.5 Admin Endpoints (`/api/v1/admin/*`)
 
 এই সেকশনের সব endpoint শুধুমাত্র `role === "ADMIN"` ইউজারদের জন্য উন্মুক্ত। `PASSENGER` রোল নিয়ে কল করলে `403 Forbidden` রিটার্ন করবে।
 
 #### 1) Create Station
 - **Method:** `POST`
-- **Path:** `/api/admin/stations`
+- **Path:** `/api/v1/admin/stations`
 - **Auth Role:** `ADMIN`
 - **Request JSON:**
   ```json
@@ -717,11 +873,11 @@ Better Auth লাইব্রেরি `/api/auth/*` রুটে সেশন-
   }
   ```
 
-*(অতিরিক্ত স্টেশন endpoint: `GET /api/admin/stations`, `PATCH /api/admin/stations/:stationId` — একই format অনুসরণ করবে।)*
+*(অতিরিক্ত স্টেশন endpoint: `GET /api/v1/admin/stations`, `PATCH /api/v1/admin/stations/:stationId` — একই format অনুসরণ করবে।)*
 
 #### 2) Create Train (with Route Stops & Coaches)
 - **Method:** `POST`
-- **Path:** `/api/admin/trains`
+- **Path:** `/api/v1/admin/trains`
 - **Auth Role:** `ADMIN`
 - **Request JSON:**
   ```json
@@ -794,11 +950,11 @@ Better Auth লাইব্রেরি `/api/auth/*` রুটে সেশন-
   }
   ```
 
-*(অতিরিক্ত ট্রেন ও কোচ endpoint: `GET /api/admin/trains`, `PUT /api/admin/trains/:trainId/coaches` — ট্রেনের বগি যোগ বা আপডেট করার জন্য।)*
+*(অতিরিক্ত ট্রেন ও কোচ endpoint: `GET /api/v1/admin/trains`, `PUT /api/v1/admin/trains/:trainId/coaches` — ট্রেনের বগি যোগ বা আপডেট করার জন্য।)*
 
 #### 3) Create Daily Schedule
 - **Method:** `POST`
-- **Path:** `/api/admin/schedules`
+- **Path:** `/api/v1/admin/schedules`
 - **Auth Role:** `ADMIN`
 - **Request JSON:**
   ```json
@@ -834,7 +990,7 @@ Better Auth লাইব্রেরি `/api/auth/*` রুটে সেশন-
 
 #### 4) Update Schedule Status
 - **Method:** `PATCH`
-- **Path:** `/api/admin/schedules/:scheduleId/status`
+- **Path:** `/api/v1/admin/schedules/:scheduleId/status`
 - **Auth Role:** `ADMIN`
 - **Request JSON:**
   ```json
