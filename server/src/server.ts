@@ -1,9 +1,6 @@
-import express, { type Express, type Request, type Response } from 'express';
+import app from "./app.ts";
+import { connectToMongoDB } from "./config/db.ts";
 
-const app: Express = express();
-
-app.get('/', (req: Request, res: Response) => {
-  res.send('Hello World!');
+app.listen(5000, () => {
+  connectToMongoDB();
 });
-
-app.listen(5000);
