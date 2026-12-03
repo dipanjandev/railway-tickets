@@ -2,7 +2,7 @@
 
 import { Eye, EyeOff, Lock, Mail, Phone, TrainFront, User, UserPlus } from "lucide-react"
 import Link from "next/link"
-import { useState } from "react"
+import { type FormEvent, useState } from "react"
 
 export default function RegisterPage() {
   // যাত্রীর ইনপুটগুলো (নাম, ইমেইল, ফোন, পাসওয়ার্ড) নিয়ন্ত্রণ করার জন্য স্টেট
@@ -15,6 +15,19 @@ export default function RegisterPage() {
   // পাসওয়ার্ড ও কনফার্ম পাসওয়ার্ড দেখানো/লুকানোর (eye toggle) স্টেট
   const [showPassword, setShowPassword] = useState<boolean>(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false)
+
+  // ফর্ম সাবমিট করলে পেজ রিলোড আটকে সব ইনপুট ভ্যালু কনসোলে দেখানোর ফাংশন
+  function handleSubmit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault()
+    console.log("Register form submitted:", {
+      name,
+      email,
+      phone,
+      password,
+      confirmPassword,
+      passwordsMatch: password === confirmPassword,
+    })
+  }
 
   return (
     <main className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-slate-50 px-4 py-12 sm:px-6">
@@ -40,8 +53,8 @@ export default function RegisterPage() {
             </p>
           </div>
 
-          {/* স্ট্যাটিক রেজিস্ট্রেশন ফর্ম (পরবর্তীতে Better Auth API যুক্ত হবে) */}
-          <form className="mt-7 space-y-4" noValidate>
+          {/* রেজিস্ট্রেশন ফর্ম: সাবমিট করলে handleSubmit চলবে (পরবর্তীতে Better Auth API যুক্ত হবে) */}
+          <form onSubmit={handleSubmit} className="mt-7 space-y-4" noValidate>
             {/* পূর্ণ নাম ইনপুট: Users.name ফিল্ডের জন্য */}
             <div>
               <label

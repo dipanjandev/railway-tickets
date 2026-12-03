@@ -2,12 +2,19 @@
 
 import { Eye, EyeOff, Lock, LogIn, Mail, TrainFront } from "lucide-react"
 import Link from "next/link"
-import { useState } from "react"
+import { type FormEvent, useState } from "react"
 
 export default function LoginPage() {
+  // লগইন স্টেট: ইমেইল, পাসওয়ার্ড এবং পাসওয়ার্ড দেখানো/লুকানোর অবস্থা
   const [email, setEmail] = useState<string>("")
   const [password, setPassword] = useState<string>("")
   const [showPassword, setShowPassword] = useState<boolean>(false)
+
+  // ফর্ম সাবমিট করলে পেজ রিলোড আটকে ইনপুট ভ্যালু কনসোলে দেখানোর ফাংশন
+  function handleSubmit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault()
+    console.log("Login form submitted:", { email, password })
+  }
 
   return (
     <main className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-slate-50 px-4 py-12 sm:px-6">
@@ -31,8 +38,8 @@ export default function LoginPage() {
             </p>
           </div>
 
-          {/* Static Login Form */}
-          <form className="mt-7 space-y-4" noValidate>
+          {/* লগইন ফর্ম: সাবমিট করলে handleSubmit চলবে */}
+          <form onSubmit={handleSubmit} className="mt-7 space-y-4" noValidate>
             <div>
               <label
                 htmlFor="email"
