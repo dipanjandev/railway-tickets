@@ -1,11 +1,13 @@
 import { Router } from "express";
-import { tarinRouter } from "../modules/train/train.route.ts";
 import { AvailabilityRouter } from "../modules/availability/availablity.route.ts";
 import { paymentRouter } from "../modules/payment/payment.routes.ts";
+import { tarinRouter } from "../modules/train/train.route.ts";
+import { userRouter } from "../modules/user/user.route.ts";
 
 const router = Router();
 router.use("/trains", tarinRouter);
 router.use("/payments", paymentRouter);
 router.use("/availability", AvailabilityRouter);
+router.use("/users", userRouter);
 
 export default router;
