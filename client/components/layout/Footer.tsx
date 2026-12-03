@@ -1,18 +1,26 @@
-import Link from "next/link";
+import {
+  ChevronRight,
+  Lock,
+  Mail,
+  Phone,
+  ShieldCheck,
+  TrainFront,
+} from "lucide-react"
+import Link from "next/link"
 
 interface FooterLink {
-  label: string;
-  href: string;
+  label: string
+  href: string
 }
 
 interface PolicyGuideline {
-  title: string;
-  summary: string;
+  title: string
+  summary: string
 }
 
 interface PaymentPartner {
-  name: string;
-  tag: string;
+  name: string
+  tag: string
 }
 
 const QUICK_LINKS: readonly FooterLink[] = [
@@ -20,7 +28,7 @@ const QUICK_LINKS: readonly FooterLink[] = [
   { label: "Search Trains", href: "/search" },
   { label: "My Tickets", href: "/my-tickets" },
   { label: "Verify E-Ticket", href: "/my-tickets" },
-];
+]
 
 const PASSENGER_GUIDELINES: readonly PolicyGuideline[] = [
   {
@@ -39,147 +47,14 @@ const PASSENGER_GUIDELINES: readonly PolicyGuideline[] = [
     title: "Terms & Privacy",
     summary: "Server-calculated fares & protected PNR data.",
   },
-];
+]
 
 const PAYMENT_PARTNERS: readonly PaymentPartner[] = [
   { name: "SSLCommerz", tag: "Gateway" },
   { name: "bKash", tag: "MFS" },
   { name: "Nagad", tag: "MFS" },
   { name: "VISA / Mastercard", tag: "Cards" },
-];
-
-function TrainEmblemIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 28 28"
-      fill="none"
-      className="h-6 w-6 text-white"
-    >
-      <rect
-        x="6"
-        y="4"
-        width="16"
-        height="16"
-        rx="4"
-        stroke="currentColor"
-        strokeWidth="1.9"
-      />
-      <path
-        d="M9.5 8.5h9a1 1 0 0 1 1 1v3.5H8.5V9.5a1 1 0 0 1 1-1Z"
-        fill="currentColor"
-        fillOpacity="0.2"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <circle cx="10.25" cy="16.25" r="1.25" fill="#FCD34D" />
-      <circle cx="17.75" cy="16.25" r="1.25" fill="#FCD34D" />
-      <path
-        d="M10 20 7.5 24m10.5-4 2.5 4M8.5 22.5h11"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function PhoneIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.7}
-      className="h-4 w-4 shrink-0 text-emerald-400"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M3.75 4.75a1.5 1.5 0 0 1 1.5-1.5h2.1a1 1 0 0 1 .96.73l.64 2.25a1 1 0 0 1-.27.99l-1.1 1.1a11.05 11.05 0 0 0 4.1 4.1l1.1-1.1a1 1 0 0 1 .99-.27l2.25.64a1 1 0 0 1 .73.96v2.1a1.5 1.5 0 0 1-1.5 1.5h-.75C8.32 16.25 3.75 11.68 3.75 6v-1.25Z"
-      />
-    </svg>
-  );
-}
-
-function MailIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.7}
-      className="h-4 w-4 shrink-0 text-emerald-400"
-    >
-      <rect x="2.75" y="4.5" width="14.5" height="11" rx="2" />
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="m3.5 5.5 6.5 4.75 6.5-4.75"
-      />
-    </svg>
-  );
-}
-
-function ShieldCheckIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.7}
-      className="h-4 w-4 shrink-0 text-emerald-400"
-    >
-      <path
-        strokeLinejoin="round"
-        d="M10 2.5 4 5v4.6c0 3.7 2.55 6.95 6 7.9 3.45-.95 6-4.2 6-7.9V5l-6-2.5Z"
-      />
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="m7.75 10.25 1.5 1.5 3.25-3.5"
-      />
-    </svg>
-  );
-}
-
-function LockIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.7}
-      className="h-3.5 w-3.5 shrink-0 text-emerald-400"
-    >
-      <rect x="4.25" y="9" width="11.5" height="7.5" rx="1.75" />
-      <path strokeLinecap="round" d="M6.75 9V6.75a3.25 3.25 0 1 1 6.5 0V9" />
-    </svg>
-  );
-}
-
-function ChevronRightIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      className="h-3.5 w-3.5 text-emerald-500 transition-transform group-hover:translate-x-0.5"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="m6 3.75 4.25 4.25L6 12.25"
-      />
-    </svg>
-  );
-}
+]
 
 export function Footer() {
   return (
@@ -193,13 +68,13 @@ export function Footer() {
               className="inline-flex items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
             >
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-800 ring-1 ring-emerald-600/40">
-                <TrainEmblemIcon />
+                <TrainFront aria-hidden="true" className="h-6 w-6 text-white" />
               </span>
               <span className="flex flex-col">
-                <span className="text-lg font-bold leading-none tracking-tight text-white">
+                <span className="text-lg leading-none font-bold tracking-tight text-white">
                   RailSheba
                 </span>
-                <span className="mt-1 text-[10px] font-semibold leading-none tracking-[0.16em] text-emerald-400">
+                <span className="mt-1 text-[10px] leading-none font-semibold tracking-[0.16em] text-emerald-400">
                   EXPRESS TICKETS
                 </span>
               </span>
@@ -220,14 +95,20 @@ export function Footer() {
                   href="tel:131"
                   className="inline-flex items-center gap-2 font-medium text-white transition-colors hover:text-emerald-400"
                 >
-                  <PhoneIcon />
+                  <Phone
+                    aria-hidden="true"
+                    className="h-4 w-4 shrink-0 text-emerald-400"
+                  />
                   <span className="tabular-nums">Helpline: 131</span>
                 </a>
                 <a
                   href="mailto:support@railsheba.com"
                   className="inline-flex items-center gap-2 text-slate-300 transition-colors hover:text-emerald-400"
                 >
-                  <MailIcon />
+                  <Mail
+                    aria-hidden="true"
+                    className="h-4 w-4 shrink-0 text-emerald-400"
+                  />
                   <span>support@railsheba.com</span>
                 </a>
               </div>
@@ -244,7 +125,10 @@ export function Footer() {
                     href={link.href}
                     className="group inline-flex items-center gap-1.5 text-sm text-slate-400 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
                   >
-                    <ChevronRightIcon />
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 text-emerald-500 transition-transform group-hover:translate-x-0.5"
+                    />
                     <span>{link.label}</span>
                   </Link>
                 </li>
@@ -277,7 +161,10 @@ export function Footer() {
           {/* Column 4: Verified Payments */}
           <div className="lg:col-span-3">
             <div className="flex items-center gap-2">
-              <ShieldCheckIcon />
+              <ShieldCheck
+                aria-hidden="true"
+                className="h-4 w-4 shrink-0 text-emerald-400"
+              />
               <h2 className="text-sm font-semibold text-white">
                 Authorized Payment Partners
               </h2>
@@ -293,7 +180,10 @@ export function Footer() {
                     {partner.name}
                   </span>
                   <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-emerald-400">
-                    <LockIcon />
+                    <Lock
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0 text-emerald-400"
+                    />
                     <span>{partner.tag}</span>
                   </span>
                 </div>
@@ -323,5 +213,5 @@ export function Footer() {
         </div>
       </div>
     </footer>
-  );
+  )
 }

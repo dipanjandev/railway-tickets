@@ -1,5 +1,15 @@
 "use client"
 
+import {
+  AlertCircle,
+  ArrowLeftRight,
+  Calendar,
+  Lock,
+  MapPin,
+  QrCode,
+  Search,
+  ShieldCheck,
+} from "lucide-react"
 import { AnimatePresence, MotionConfig, motion } from "motion/react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
@@ -66,152 +76,6 @@ function getTodayLocalDate(): string {
   const month = String(now.getMonth() + 1).padStart(2, "0")
   const day = String(now.getDate()).padStart(2, "0")
   return `${year}-${month}-${day}`
-}
-
-function SwapIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.9}
-      className="h-4 w-4"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M7 7h11m0 0-3-3m3 3-3 3M17 17H6m0 0 3-3m-3 3 3 3"
-      />
-    </svg>
-  )
-}
-
-function StationPinIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.7}
-      className="h-4 w-4 text-emerald-700"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M10 17.5s5.5-4.35 5.5-9a5.5 5.5 0 1 0-11 0c0 4.65 5.5 9 5.5 9Z"
-      />
-      <circle cx="10" cy="8.5" r="1.75" />
-    </svg>
-  )
-}
-
-function CalendarIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.7}
-      className="h-4 w-4 text-emerald-700"
-    >
-      <rect x="3" y="4.5" width="14" height="12.5" rx="2" />
-      <path strokeLinecap="round" d="M6.5 2.75v2.5m7-2.5v2.5M3 8.25h14" />
-    </svg>
-  )
-}
-
-function SearchIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      className="h-4 w-4"
-    >
-      <circle cx="8.75" cy="8.75" r="5.25" />
-      <path strokeLinecap="round" d="m12.75 12.75 4 4" />
-    </svg>
-  )
-}
-
-function AlertCircleIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      className="h-4 w-4 shrink-0"
-    >
-      <circle cx="10" cy="10" r="7.5" />
-      <path strokeLinecap="round" d="M10 6.5v4m0 3h.01" />
-    </svg>
-  )
-}
-
-function TrustHighlightIcon({ icon }: { icon: TrustHighlight["icon"] }) {
-  if (icon === "lock") {
-    return (
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.8}
-        className="h-5 w-5 text-amber-300"
-      >
-        <rect x="5" y="11" width="14" height="9" rx="2" />
-        <path strokeLinecap="round" d="M8 11V8a4 4 0 1 1 8 0v3" />
-        <circle cx="12" cy="15.5" r="1" fill="currentColor" />
-      </svg>
-    )
-  }
-
-  if (icon === "shield") {
-    return (
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.8}
-        className="h-5 w-5 text-amber-300"
-      >
-        <path
-          strokeLinejoin="round"
-          d="M12 3 5 6v5.5c0 4.4 3 8.2 7 9.5 4-1.3 7-5.1 7-9.5V6l-7-3Z"
-        />
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="m9.25 12.25 1.85 1.85 3.65-3.85"
-        />
-      </svg>
-    )
-  }
-
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      className="h-5 w-5 text-amber-300"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M4 4h6v6H4V4Zm10 0h6v6h-6V4ZM4 14h6v6H4v-6Zm10 2h2m4-2v6h-6v-2"
-      />
-    </svg>
-  )
 }
 
 export function HeroBanner() {
@@ -425,7 +289,10 @@ export function HeroBanner() {
                       htmlFor="from-station"
                       className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700"
                     >
-                      <StationPinIcon />
+                      <MapPin
+                        aria-hidden="true"
+                        className="h-4 w-4 text-emerald-700"
+                      />
                       <span>From Station</span>
                     </label>
                     <select
@@ -459,7 +326,7 @@ export function HeroBanner() {
                       title="Swap stations"
                       className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-emerald-800 shadow-xs transition-colors hover:border-emerald-300 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                     >
-                      <SwapIcon />
+                      <ArrowLeftRight aria-hidden="true" className="h-4 w-4" />
                     </motion.button>
                   </div>
 
@@ -468,7 +335,10 @@ export function HeroBanner() {
                       htmlFor="to-station"
                       className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700"
                     >
-                      <StationPinIcon />
+                      <MapPin
+                        aria-hidden="true"
+                        className="h-4 w-4 text-emerald-700"
+                      />
                       <span>To Station</span>
                     </label>
                     <select
@@ -493,7 +363,10 @@ export function HeroBanner() {
                     htmlFor="journey-date"
                     className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700"
                   >
-                    <CalendarIcon />
+                    <Calendar
+                      aria-hidden="true"
+                      className="h-4 w-4 text-emerald-700"
+                    />
                     <span>Date of Journey</span>
                   </label>
                   <input
@@ -547,7 +420,7 @@ export function HeroBanner() {
                     transition={{ duration: 0.15 }}
                     className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                   >
-                    <SearchIcon />
+                    <Search aria-hidden="true" className="h-4 w-4" />
                     <span>Search Trains</span>
                   </motion.button>
                 </div>
@@ -564,7 +437,10 @@ export function HeroBanner() {
                     transition={{ duration: 0.2 }}
                     className="mt-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700"
                   >
-                    <AlertCircleIcon />
+                    <AlertCircle
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0"
+                    />
                     <span>{errorMessage}</span>
                   </motion.div>
                 ) : null}
@@ -585,7 +461,22 @@ export function HeroBanner() {
                 className="flex items-center gap-3 rounded-xl border border-emerald-700/60 bg-emerald-950/35 px-4 py-3 backdrop-blur-xs transition-colors hover:border-emerald-500/70"
               >
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-900/90 ring-1 ring-emerald-600/40">
-                  <TrustHighlightIcon icon={item.icon} />
+                  {item.icon === "lock" ? (
+                    <Lock
+                      aria-hidden="true"
+                      className="h-5 w-5 text-amber-300"
+                    />
+                  ) : item.icon === "shield" ? (
+                    <ShieldCheck
+                      aria-hidden="true"
+                      className="h-5 w-5 text-amber-300"
+                    />
+                  ) : (
+                    <QrCode
+                      aria-hidden="true"
+                      className="h-5 w-5 text-amber-300"
+                    />
+                  )}
                 </span>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-white">

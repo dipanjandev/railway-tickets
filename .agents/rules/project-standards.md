@@ -16,7 +16,8 @@ These rules are mandatory for all development work in the `railway-tickets` work
 ## 2. Tech Stack & Type Safety
 - **Strict TypeScript:** Zero `any` anywhere in `/server` or `/client`. Enable `"strict": true` in `tsconfig.json` and define explicit types, interfaces, or Zod-inferred types (`z.infer<typeof ...>`) for all inputs, outputs, and database models.
 - **Backend (`/server`):** Use Express, TypeScript, Mongoose, Zod, and Better Auth.
-- **Frontend (`/client`):** Use Next.js App Router, TypeScript, Tailwind CSS, and **inline SVG icons only** — never install external icon packages (such as `lucide-react`, `react-icons`, `heroicons`, etc.).
+- **Frontend (`/client`):** Use Next.js App Router, TypeScript, Tailwind CSS, pre-installed `shadcn/ui` components (`@/components/ui/*`), and **`lucide-react` icons** (never write manual inline `<svg>` icons when `lucide-react` provides them).
+- **Code Readability & Bengali Comments:** Keep code clean, well-structured, and readable, and include concise Bengali comments explaining what each section/function does and why so the developer can immediately understand every change.
 
 ## 3. Security & Concurrency
 - **Zero Client Trust:** Never trust ticket prices, fares, discounts, or user roles sent from the frontend. Always compute fares server-side from `Trains.routeStops` (`distanceFromOrigin`) and `Trains.fareConfig` (`ClassType`), and enforce `PASSENGER` / `ADMIN` authorization on the server via Better Auth session middleware.
