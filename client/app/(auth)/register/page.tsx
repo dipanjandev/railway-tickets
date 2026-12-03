@@ -1,10 +1,25 @@
 "use client"
 
-import { Eye, EyeOff, Lock, Mail, Phone, TrainFront, User, UserPlus } from "lucide-react"
+import { toast } from "@/components/ui/toast"
+import { signUp } from "@/lib/auth-client"
+import {
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+  Phone,
+  TrainFront,
+  User,
+  UserPlus,
+} from "lucide-react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { type FormEvent, useState } from "react"
 
 export default function RegisterPage() {
+  const router = useRouter()
+
   // যাত্রীর ইনপুটগুলো (নাম, ইমেইল, ফোন, পাসওয়ার্ড) নিয়ন্ত্রণ করার জন্য স্টেট
   const [name, setName] = useState<string>("")
   const [email, setEmail] = useState<string>("")
@@ -12,21 +27,92 @@ export default function RegisterPage() {
   const [password, setPassword] = useState<string>("")
   const [confirmPassword, setConfirmPassword] = useState<string>("")
 
-  // পাসওয়ার্ড ও কনফার্ম পাসওয়ার্ড দেখানো/লুকানোর (eye toggle) স্টেট
+  // পাসওয়ার্ড দেখা/লুকানো এবং ফর্ম সাবমিশন লোডিং অবস্থা নিয়ন্ত্রণের স্টেট
   const [showPassword, setShowPassword] = useState<boolean>(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false)
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
 
-  // ফর্ম সাবমিট করলে পেজ রিলোড আটকে সব ইনপুট ভ্যালু কনসোলে দেখানোর ফাংশন
-  function handleSubmit(event: FormEvent<HTMLFormElement>): void {
+  // ফর্ম সাবমিট করলে ইনপুট যাচাই করে Better Auth-এ সাইন-আপ এবং shadcn toast দেখানোর ফাংশন
+  async function handleSubmit(
+    event: FormEvent<HTMLFormElement>
+  ): Promise<void> {
     event.preventDefault()
-    console.log("Register form submitted:", {
-      name,
-      email,
-      phone,
-      password,
-      confirmPassword,
-      passwordsMatch: password === confirmPassword,
-    })
+
+    const trimmedName = name.trim()
+    const trimmedEmail = email.trim()
+    const trimmedPhone = phone.trim()
+
+    // সব প্রয়োজনীয় ইনপুট দেওয়া হয়েছে কি না যাচাই করা হচ্ছে
+    if (!trimmedName || !trimmedEmail || !trimmedPhone || !password) {
+      toast.add({
+        title: "Missing information",
+        description: "Please fill in your name, email, phone, and password.",
+        type: "error",
+      })
+      return
+    }
+
+    // পাসওয়ার্ড অন্তত ৮ অক্ষরের কি না যাচাই করা হচ্ছে (Better Auth ন্যূনতম দৈর্ঘ্য)
+    if (password.length < 8) {
+      toast.add({
+        title: "Password too short",
+        description: "Password must be at least 8 characters long.",
+        type: "error",
+      })
+      return
+    }
+
+    // পাসওয়ার্ড ও কনফার্ম পাসওয়ার্ড মিলেছে কি না যাচাই করা হচ্ছে
+    if (password !== confirmPassword) {
+      toast.add({
+        title: "Passwords do not match",
+        description: "Please make sure both password fields are identical.",
+        type: "error",
+      })
+      return
+    }
+
+    setIsSubmitting(true)
+
+    try {
+      // Better Auth-এর signUp.email কল করে নতুন যাত্রী অ্যাকাউন্ট তৈরি করা হচ্ছে (role সার্ভার থেকে PASSENGER সেট হবে)
+      const { error } = await signUp.email({
+        name: trimmedName,
+        email: trimmedEmail,
+        phone: trimmedPhone,
+        password,
+      })
+
+      // সার্ভার থেকে কোনো এরর এলে shadcn toast দিয়ে দেখানো হচ্ছে
+      if (error) {
+        toast.add({
+          title: "Registration failed",
+          description:
+            error.message ?? "Could not create your account. Please try again.",
+          type: "error",
+        })
+        return
+      }
+
+      // সাইন-আপ সফল হলে toast দেখিয়ে হোম পেজে নিয়ে যাওয়া হচ্ছে
+      toast.add({
+        title: "Account created!",
+        description: "Welcome to RailSheba. Redirecting to home...",
+        type: "success",
+      })
+
+      router.push("/")
+      router.refresh()
+    } catch {
+      // নেটওয়ার্ক বা অপ্রত্যাশিত সমস্যা হলে ইউজারকে পরিষ্কার বার্তা দেখানো হচ্ছে
+      toast.add({
+        title: "Something went wrong",
+        description: "Unable to reach the server. Please try again.",
+        type: "error",
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -53,7 +139,7 @@ export default function RegisterPage() {
             </p>
           </div>
 
-          {/* রেজিস্ট্রেশন ফর্ম: সাবমিট করলে handleSubmit চলবে (পরবর্তীতে Better Auth API যুক্ত হবে) */}
+          {/* রেজিস্ট্রেশন ফর্ম: সাবমিট করলে handleSubmit চলবে */}
           <form onSubmit={handleSubmit} className="mt-7 space-y-4" noValidate>
             {/* পূর্ণ নাম ইনপুট: Users.name ফিল্ডের জন্য */}
             <div>
@@ -73,10 +159,11 @@ export default function RegisterPage() {
                   type="text"
                   autoComplete="name"
                   required
+                  disabled={isSubmitting}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Dipanjan Roy"
-                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-3.5 pl-10 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none"
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-3.5 pl-10 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 />
               </div>
             </div>
@@ -99,10 +186,11 @@ export default function RegisterPage() {
                   type="email"
                   autoComplete="email"
                   required
+                  disabled={isSubmitting}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="passenger@example.com"
-                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-3.5 pl-10 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none"
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-3.5 pl-10 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 />
               </div>
             </div>
@@ -117,7 +205,10 @@ export default function RegisterPage() {
               </label>
               <div className="relative">
                 <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
-                  <Phone aria-hidden="true" className="h-4 w-4 text-slate-400" />
+                  <Phone
+                    aria-hidden="true"
+                    className="h-4 w-4 text-slate-400"
+                  />
                 </span>
                 <input
                   id="phone"
@@ -125,10 +216,11 @@ export default function RegisterPage() {
                   type="tel"
                   autoComplete="tel"
                   required
+                  disabled={isSubmitting}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="017XXXXXXXX"
-                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-3.5 pl-10 text-sm text-slate-900 tabular-nums transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none"
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-3.5 pl-10 text-sm text-slate-900 tabular-nums transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 />
               </div>
             </div>
@@ -151,10 +243,11 @@ export default function RegisterPage() {
                   type={showPassword ? "text" : "password"}
                   autoComplete="new-password"
                   required
+                  disabled={isSubmitting}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Create a strong password"
-                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-11 pl-10 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none"
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-11 pl-10 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 />
                 <button
                   type="button"
@@ -190,10 +283,11 @@ export default function RegisterPage() {
                   type={showConfirmPassword ? "text" : "password"}
                   autoComplete="new-password"
                   required
+                  disabled={isSubmitting}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter your password"
-                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-11 pl-10 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none"
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-11 pl-10 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 />
                 <button
                   type="button"
@@ -215,13 +309,26 @@ export default function RegisterPage() {
               </div>
             </div>
 
-            {/* অ্যাকাউন্ট তৈরির মূল সাবমিট বাটন */}
+            {/* অ্যাকাউন্ট তৈরির মূল সাবমিট বাটন (লোডিং অবস্থায় ডিজেবল থাকবে) */}
             <button
               type="submit"
-              className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+              disabled={isSubmitting}
+              className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-70"
             >
-              <UserPlus aria-hidden="true" className="h-4 w-4" />
-              <span>Create Account</span>
+              {isSubmitting ? (
+                <>
+                  <Loader2
+                    aria-hidden="true"
+                    className="h-4 w-4 animate-spin"
+                  />
+                  <span>Creating Account...</span>
+                </>
+              ) : (
+                <>
+                  <UserPlus aria-hidden="true" className="h-4 w-4" />
+                  <span>Create Account</span>
+                </>
+              )}
             </button>
           </form>
 

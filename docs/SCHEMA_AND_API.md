@@ -21,7 +21,7 @@
 
 ### 1.1 `Users` Collection
 
-সিস্টেমের সকল `PASSENGER` এবং `ADMIN` ব্যবহারকারীর তথ্য এই কালেকশনে সংরক্ষিত থাকবে।
+সিস্টেমের সকল `PASSENGER`, `OPERATOR` এবং `ADMIN` ব্যবহারকারীর তথ্য এই কালেকশনে সংরক্ষিত থাকবে।
 
 | Field | TypeScript Type | Required | Description (সহজ বাংলা ব্যাখ্যা) |
 | :--- | :--- | :--- | :--- |
@@ -32,7 +32,7 @@
 | `image` | `string \| null` | No | প্রোফাইল ছবির URL (ঐচ্ছিক)। |
 | `phone` | `string` | Yes | যাত্রীর মোবাইল নম্বর (ই-টিকিট ও যোগাযোগের জন্য)। |
 | `nid` | `string` | No | জাতীয় পরিচয়পত্র নম্বর (ঐচ্ছিক ভেরিফিকেশনের জন্য)। |
-| `role` | `"PASSENGER" \| "ADMIN"` | Yes (Default: `"PASSENGER"`) | Role-based access control-এর জন্য ইউজারের ভূমিকা। |
+| `role` | `"PASSENGER" \| "OPERATOR" \| "ADMIN"` | Yes (Default: `"PASSENGER"`) | Role-based access control-এর জন্য ইউজারের ভূমিকা। |
 | `createdAt` | `Date` | Yes (Auto) | অ্যাকাউন্ট তৈরির সময়। |
 | `updatedAt` | `Date` | Yes (Auto) | সর্বশেষ আপডেটের সময়। |
 
@@ -831,7 +831,53 @@ SSLCommerz পেমেন্ট সম্পন্ন হওয়ার পর �
 
 ---
 
-### 3.5 Admin Endpoints (`/api/v1/admin/*`)
+### 3.5 Operator Endpoints (`/api/v1/operator/*`)
+
+এই সেকশনের endpoint-গুলো শুধুমাত্র `role === "OPERATOR"` (অথবা `"ADMIN"`) ইউজারদের জন্য উন্মুক্ত। `PASSENGER` রোল নিয়ে কল করলে `403 Forbidden` রিটার্ন করবে।
+
+#### 1) Verify QR E-Ticket / PNR
+- **Method:** `POST`
+- **Path:** `/api/v1/operator/tickets/verify`
+- **Auth Role:** `OPERATOR` | `ADMIN`
+- **Request JSON:**
+  ```json
+  {
+    "pnr": "RS8K4M92PL"
+  }
+  ```
+- **Success Response (`200 OK`):**
+  ```json
+  {
+    "success": true,
+    "data": {
+      "valid": true,
+      "pnr": "RS8K4M92PL",
+      "status": "CONFIRMED",
+      "passengerName": "Tariqul Islam",
+      "trainNumber": "709",
+      "trainName": "Parabat Express",
+      "journeyDate": "2026-12-01",
+      "fromStation": "Dhaka",
+      "toStation": "Sylhet",
+      "coachName": "KA",
+      "seatNumbers": ["KA-1", "KA-4"]
+    }
+  }
+  ```
+
+#### 2) Get Schedule Passenger Manifest
+- **Method:** `GET`
+- **Path:** `/api/v1/operator/schedules/:scheduleId/manifest`
+- **Auth Role:** `OPERATOR` | `ADMIN`
+
+#### 3) Update Daily Schedule Status (Operations)
+- **Method:** `PATCH`
+- **Path:** `/api/v1/operator/schedules/:scheduleId/status`
+- **Auth Role:** `OPERATOR` | `ADMIN`
+
+---
+
+### 3.6 Admin Endpoints (`/api/v1/admin/*`)
 
 এই সেকশনের সব endpoint শুধুমাত্র `role === "ADMIN"` ইউজারদের জন্য উন্মুক্ত। `PASSENGER` রোল নিয়ে কল করলে `403 Forbidden` রিটার্ন করবে।
 

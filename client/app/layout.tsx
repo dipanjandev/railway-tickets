@@ -6,6 +6,7 @@ import "./globals.css";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
 import { ThemeProvider } from "@/components/theme-provider";
+import { Toaster } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
@@ -34,9 +35,11 @@ export default function RootLayout({ children }: Readonly<RootLayoutProps>) {
     >
       <body className="flex min-h-screen flex-col bg-slate-50 text-slate-900 antialiased">
         <ThemeProvider>
-          <Navbar />
-          <div className="flex-1">{children}</div>
-          <Footer />
+          <Toaster>
+            <Navbar />
+            <div className="flex-1">{children}</div>
+            <Footer />
+          </Toaster>
         </ThemeProvider>
       </body>
     </html>

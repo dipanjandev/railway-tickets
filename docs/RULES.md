@@ -108,7 +108,7 @@ existing.fromOrder < req.toOrder && existing.toOrder > req.fromOrder
 
 ## 3. User Roles & Features (ফিচার তালিকা)
 
-সিস্টেমে প্রধানত দুটি Role থাকবে: `PASSENGER` এবং `ADMIN`।
+সিস্টেমে মোট ৩টি Role থাকবে: `PASSENGER`, `OPERATOR`, এবং `ADMIN`।
 
 ### 3.1 `PASSENGER` (যাত্রী)
 একজন `PASSENGER` সিস্টেমে নিচের কাজগুলো করতে পারবেন:
@@ -118,12 +118,19 @@ existing.fromOrder < req.toOrder && existing.toOrder > req.fromOrder
 - **QR E-Ticket:** কনফার্মড `Booking`-এর জন্য `PNR`, যাত্রীর তথ্য, সিট নম্বর এবং একটি verifiable **QR Code** যুক্ত ডিজিটাল ই-টিকিট দেখা ও ডাউনলোড করা।
 - **Cancel Booking:** নিজের `Booking` ইতিহাস দেখা এবং নির্ধারিত নিয়মের মধ্যে থাকলে `CONFIRMED` টিকিট `CANCELLED` করা।
 
-### 3.2 `ADMIN` (অ্যাডমিন)
-একজন `ADMIN` সিস্টেমের মাস্টার ডেটা এবং দৈনন্দিন অপারেশন পরিচালনা করবেন:
+### 3.2 `OPERATOR` (অপারেটর / স্টেশন ও ট্রিপ স্টাফ)
+একজন `OPERATOR` মাঠপর্যায়ে দৈনিক ট্রেন ও যাত্রী অপারেশন পরিচালনা করবেন:
+- **QR E-Ticket & `PNR` Verification:** স্টেশন গেটে বা ট্রেনের ভেতরে যাত্রীর `PNR` বা `qrToken` স্ক্যান/সার্চ করে যাচাই করা যে টিকিটটি বৈধ `CONFIRMED` অবস্থায় আছে কি না (নাকি `CANCELLED` বা অবৈধ)।
+- **Daily Schedule Status Management:** চলমান নির্দিষ্ট `Schedule`-এর অপারেশনাল অবস্থা আপডেট করা (`ACTIVE`, `DELAYED`, বা জরুরি অবস্থায় `CANCELLED`)।
+- **Passenger Manifest & Live Seat Overview:** নির্দিষ্ট `Schedule`-এর বগি ও আসন অনুযায়ী কোন সিট `CONFIRMED`/`LOCKED`/`AVAILABLE` এবং যাত্রী তালিকা (`PNR` ও সিট নম্বরসহ) দেখা।
+- **নিরাপত্তা সীমা (Restrictions):** `OPERATOR` নতুন `Station` বা `Train` তৈরি/ডিলিট করতে পারবেন না, `fareConfig` বদলাতে পারবেন না, এবং কোনো ইউজারের `role` বা `Payments` পরিবর্তন করতে পারবেন না।
+
+### 3.3 `ADMIN` (অ্যাডমিন)
+একজন `ADMIN` সিস্টেমের সম্পূর্ণ মাস্টার ডেটা, ফাইন্যান্স এবং ইউজার/অপারেটর পরিচালনা করবেন:
 - **Manage Stations:** নতুন `Station` যোগ করা, স্টেশনের কোড/নাম ও দূরত্ব (`distanceFromOrigin`) আপডেট বা নিষ্ক্রিয় করা।
 - **Manage Trains:** নতুন `Train` তৈরি করা, ট্রেনের রুট নির্ধারণ করা এবং প্রতিটি স্টেশনের `StopOrder` ও আগমন-প্রস্থানের সময়সূচি সেট করা।
-- **Manage Coaches:** প্রতিটি `Train`-এ `Coach` যোগ করা, বগির `ClassType` (`SHOVON_CHAIR`, `SNIGDHA`, `AC_B`) এবং মোট সিট বিন্যাস (`Seat` layout) কনফিগার করা।
-- **Manage Daily Schedules:** নির্দিষ্ট তারিখের জন্য `Train`-এর দৈনিক `Schedule` তৈরি করা, স্ট্যাটাস পরিচালনা করা (যেমন: `ACTIVE`, `DELAYED`, `CANCELLED`) এবং প্রয়োজনে অপারেশনাল আপডেট দেওয়া।
+- **Manage Coaches & Fares:** প্রতিটি `Train`-এ `Coach` যোগ করা, বগির `ClassType` (`SHOVON_CHAIR`, `SNIGDHA`, `AC_B`), মোট সিট বিন্যাস এবং `fareConfig` কনফিগার করা।
+- **Manage Daily Schedules, Operators & Payments:** দৈনিক `Schedule` তৈরি, `OPERATOR` অ্যাকাউন্ট পরিচালনা এবং সমস্ত `Payments` অডিট দেখা।
 
 ---
 
@@ -134,7 +141,7 @@ existing.fromOrder < req.toOrder && existing.toOrder > req.fromOrder
 - ক্লায়েন্ট শুধু পাঠাবে: `scheduleId`, `fromStationId`, `toStationId`, এবং নির্বাচিত `seatIds`।
 - চেকআউট ও পেমেন্ট ভেরিফিকেশনের সময় **সার্ভার নিজেই** ডেটাবেস থেকে `Station`-এর দূরত্ব, `Coach`-এর `ClassType`, এবং সিস্টেমের অফিশিয়াল রেট অনুযায়ী `totalFare` নতুন করে হিসাব করবে এবং **SSLCommerz** সেশন তৈরি করার সময় সেই সার্ভার-হিসাবকৃত `amount` পাঠাবে। এতে কোনো ব্যবহারকারী request payload পরিবর্তন (tampering) করে কম দামে টিকিট কিনতে পারবে না।
 - SSLCommerz থেকে IPN/Success callback আসার পর সার্ভার অবশ্যই `providerValidationId` (`val_id`) ব্যবহার করে SSLCommerz Validation API-তে সার্ভার-টু-সার্ভার যাচাই করবে এবং নিশ্চিত করবে যে গেটওয়ের পরিশোধিত `amount` ও `currency` (`BDT`) আমাদের `Payments` রেকর্ডের সাথে হুবহু মিলেছে।
-- এছাড়া প্রতিটি API-তে Role-based Access Control (`PASSENGER` vs `ADMIN`) এবং ownership check বাধ্যতামূলক থাকবে (যেমন: এক যাত্রী অন্য যাত্রীর `PNR`, `Booking`, বা `Payment` দেখতে বা বাতিল করতে পারবেন না)।
+- এছাড়া প্রতিটি API-তে Role-based Access Control (`PASSENGER` vs `OPERATOR` vs `ADMIN`) এবং ownership check বাধ্যতামূলক থাকবে (যেমন: এক যাত্রী অন্য যাত্রীর `PNR`, `Booking`, বা `Payment` দেখতে বা বাতিল করতে পারবেন না; এবং নতুন সাইন-আপে `role` সবসময় সার্ভার থেকে `"PASSENGER"` হিসেবে সেট হবে)।
 
 ### 4.2 Preventing Double-Booking under Concurrency (একই সময়ে দুইজনের সিট ক্লিক প্রতিরোধ)
 যদি দুইজন `PASSENGER` (User A এবং User B) ঠিক একই মিলিসেকেন্ডে একই `Schedule` ও ওভারল্যাপিং সেগমেন্টের একই সিট (`Seat S1`) লক বা বুক করার চেষ্টা করেন, তবে সিস্টেম **Database Transaction + Atomic Locking** ব্যবহার করে double-booking ১০০% প্রতিরোধ করবে:
