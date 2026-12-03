@@ -1,10 +1,14 @@
 "use client"
 
-import { Menu, TrainFront, X } from "lucide-react"
-import Link from "next/link"
-import { usePathname } from "next/navigation"
-import { useEffect, useState } from "react"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Skeleton } from "@/components/ui/skeleton"
+import { toast } from "@/components/ui/toast"
+import { signOut, useSession } from "@/lib/auth-client"
 import { cn } from "@/lib/utils"
+import { Loader2, LogOut, Menu, TrainFront, X } from "lucide-react"
+import Link from "next/link"
+import { usePathname, useRouter } from "next/navigation"
+import { useEffect, useState } from "react"
 
 interface NavLinkItem {
   label: string
@@ -35,6 +39,7 @@ const NAV_LINKS: readonly NavLinkItem[] = [
   },
 ]
 
+// বর্তমান রুট সক্রিয় কি না তা যাচাই করার হেল্পার ফাংশন
 function isRouteActive(pathname: string, item: NavLinkItem): boolean {
   if (item.href === "/") {
     return pathname === "/"
@@ -44,10 +49,31 @@ function isRouteActive(pathname: string, item: NavLinkItem): boolean {
   )
 }
 
+// প্রোফাইল পিকচার না থাকলে ইউজারের নামের প্রথম অক্ষর (capital letter) বের করার ফাংশন
+function getUserInitial(name?: string | null, email?: string | null): string {
+  const firstFromName = name?.trim().charAt(0)
+  if (firstFromName) {
+    return firstFromName.toUpperCase()
+  }
+  const firstFromEmail = email?.trim().charAt(0)
+  if (firstFromEmail) {
+    return firstFromEmail.toUpperCase()
+  }
+  return "U"
+}
+
 export function Navbar() {
   const pathname = usePathname() ?? "/"
-  const [isMobileOpen, setIsMobileOpen] = useState<boolean>(false)
+  const router = useRouter()
 
+  // Better Auth সেশন থেকে লগইন করা ইউজারের তথ্য ও লোডিং অবস্থা নেওয়া হচ্ছে
+  const { data: session, isPending } = useSession()
+  const currentUser = session?.user ?? null
+
+  const [isMobileOpen, setIsMobileOpen] = useState<boolean>(false)
+  const [isSigningOut, setIsSigningOut] = useState<boolean>(false)
+
+  // মোবাইল মেনু খোলা থাকলে Escape চাপলে মেনু বন্ধ করার লিসেনার
   useEffect(() => {
     if (!isMobileOpen) {
       return
@@ -65,10 +91,51 @@ export function Navbar() {
     }
   }, [isMobileOpen])
 
+  // Signout বাটনে ক্লিক করলে সেশন শেষ করে shadcn toast দেখানোর ফাংশন
+  async function handleSignOut(): Promise<void> {
+    if (isSigningOut) {
+      return
+    }
+
+    setIsSigningOut(true)
+
+    try {
+      const { error } = await signOut()
+
+      if (error) {
+        toast.add({
+          title: "Sign out failed",
+          description: error.message ?? "Could not sign out. Please try again.",
+          type: "error",
+        })
+        return
+      }
+
+      setIsMobileOpen(false)
+      toast.add({
+        title: "Signed out",
+        description: "You have been signed out safely.",
+        type: "success",
+      })
+      router.push("/")
+      router.refresh()
+    } catch {
+      toast.add({
+        title: "Network error",
+        description: "Unable to sign out right now. Please try again.",
+        type: "error",
+      })
+    } finally {
+      setIsSigningOut(false)
+    }
+  }
+
+  const userInitial = getUserInitial(currentUser?.name, currentUser?.email)
+
   return (
     <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/90 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-        {/* Brand Identity */}
+        {/* বাম পাশে ব্র্যান্ড লোগো ও নাম */}
         <Link
           href="/"
           className="group flex items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
@@ -86,7 +153,7 @@ export function Navbar() {
           </span>
         </Link>
 
-        {/* Center Navigation (Desktop) */}
+        {/* মাঝখানে ডেস্কটপ নেভিগেশন লিংকসমূহ */}
         <nav
           aria-label="Main navigation"
           className="hidden items-center gap-1 md:flex"
@@ -118,28 +185,71 @@ export function Navbar() {
           })}
         </nav>
 
-        {/* Auth Actions (Desktop) */}
-        <div className="hidden items-center gap-2 md:flex">
-          <Link
-            href="/login"
-            className={cn(
-              "rounded-lg px-3.5 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700",
-              pathname === "/login"
-                ? "bg-slate-100 font-semibold text-emerald-800"
-                : "text-slate-700 hover:bg-slate-100/80 hover:text-emerald-800"
-            )}
-          >
-            Login
-          </Link>
-          <Link
-            href="/register"
-            className="rounded-full bg-emerald-800 px-5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
-          >
-            Register
-          </Link>
+        {/* ডান পাশে ইউজার প্রোফাইল + Signout অথবা Login/Register বাটন (ডেস্কটপ) */}
+        <div className="hidden items-center gap-3 md:flex">
+          {isPending ? (
+            // সেশন লোড হওয়ার সময় হঠাৎ Login/Register ফ্ল্যাশ না দেখাতে স্কেলেটন রাখা হয়েছে
+            <Skeleton className="h-9 w-40 rounded-full" />
+          ) : currentUser ? (
+            <div className="flex items-center gap-3">
+              {/* প্রোফাইল পিকচার (ছবি থাকলে দেখাবে, নাহলে নামের প্রথম অক্ষর) এবং ইউজারের নাম */}
+              <div className="flex items-center gap-2.5 rounded-full border border-slate-200 bg-slate-50/90 py-1 pr-3.5 pl-1.5">
+                <Avatar size="default">
+                  <AvatarImage
+                    src={currentUser.image ?? undefined}
+                    alt={currentUser.name}
+                  />
+                  <AvatarFallback className="bg-emerald-800 text-xs font-bold text-white">
+                    {userInitial}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="max-w-36 truncate text-sm font-semibold text-slate-800">
+                  {currentUser.name}
+                </span>
+              </div>
+
+              {/* সাইন আউট বাটন */}
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={isSigningOut}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-xs transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isSigningOut ? (
+                  <Loader2
+                    aria-hidden="true"
+                    className="h-4 w-4 animate-spin"
+                  />
+                ) : (
+                  <LogOut aria-hidden="true" className="h-4 w-4" />
+                )}
+                <span>{isSigningOut ? "Signing out..." : "Signout"}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <Link
+                href="/login"
+                className={cn(
+                  "rounded-lg px-3.5 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700",
+                  pathname === "/login"
+                    ? "bg-slate-100 font-semibold text-emerald-800"
+                    : "text-slate-700 hover:bg-slate-100/80 hover:text-emerald-800"
+                )}
+              >
+                Login
+              </Link>
+              <Link
+                href="/register"
+                className="rounded-full bg-emerald-800 px-5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+              >
+                Register
+              </Link>
+            </div>
+          )}
         </div>
 
-        {/* Mobile Menu Button */}
+        {/* মোবাইল মেনু টগল বাটন */}
         <button
           type="button"
           onClick={() => setIsMobileOpen((prev) => !prev)}
@@ -158,7 +268,7 @@ export function Navbar() {
         </button>
       </div>
 
-      {/* Mobile Drawer */}
+      {/* মোবাইল ড্রয়ার মেনু */}
       {isMobileOpen ? (
         <div
           id="mobile-navigation"
@@ -187,21 +297,62 @@ export function Navbar() {
             })}
           </nav>
 
-          <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-slate-200 pt-4">
-            <Link
-              href="/login"
-              onClick={() => setIsMobileOpen(false)}
-              className="flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-            >
-              Login
-            </Link>
-            <Link
-              href="/register"
-              onClick={() => setIsMobileOpen(false)}
-              className="flex items-center justify-center rounded-full bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
-            >
-              Register
-            </Link>
+          {/* মোবাইলেও লগইন অবস্থা অনুযায়ী প্রোফাইল + Signout অথবা Login/Register দেখানো হচ্ছে */}
+          <div className="mt-4 border-t border-slate-200 pt-4">
+            {isPending ? (
+              <Skeleton className="h-11 w-full rounded-xl" />
+            ) : currentUser ? (
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Avatar size="default">
+                    <AvatarImage
+                      src={currentUser.image ?? undefined}
+                      alt={currentUser.name}
+                    />
+                    <AvatarFallback className="bg-emerald-800 text-xs font-bold text-white">
+                      {userInitial}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="truncate text-sm font-semibold text-slate-900">
+                    {currentUser.name}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  disabled={isSigningOut}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isSigningOut ? (
+                    <Loader2
+                      aria-hidden="true"
+                      className="h-4 w-4 animate-spin"
+                    />
+                  ) : (
+                    <LogOut aria-hidden="true" className="h-4 w-4" />
+                  )}
+                  <span>{isSigningOut ? "Signing out..." : "Sign Out"}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                <Link
+                  href="/login"
+                  onClick={() => setIsMobileOpen(false)}
+                  className="flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  Login
+                </Link>
+                <Link
+                  href="/register"
+                  onClick={() => setIsMobileOpen(false)}
+                  className="flex items-center justify-center rounded-full bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
+                >
+                  Register
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       ) : null}
