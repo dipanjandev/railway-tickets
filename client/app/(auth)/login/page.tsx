@@ -1,31 +1,102 @@
 "use client"
 
-import { Eye, EyeOff, Lock, LogIn, Mail, TrainFront } from "lucide-react"
+import { toast } from "@/components/ui/toast"
+import { signIn } from "@/lib/auth-client"
+import {
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  LogIn,
+  Mail,
+  TrainFront,
+} from "lucide-react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { type FormEvent, useState } from "react"
 
 export default function LoginPage() {
-  // লগইন স্টেট: ইমেইল, পাসওয়ার্ড এবং পাসওয়ার্ড দেখানো/লুকানোর অবস্থা
+  const router = useRouter()
+
+  // লগইন স্টেট: ইমেইল, পাসওয়ার্ড, পাসওয়ার্ড দেখা/লুকানো এবং সাবমিশন লোডিং অবস্থা
   const [email, setEmail] = useState<string>("")
   const [password, setPassword] = useState<string>("")
   const [showPassword, setShowPassword] = useState<boolean>(false)
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
 
-  // ফর্ম সাবমিট করলে পেজ রিলোড আটকে ইনপুট ভ্যালু কনসোলে দেখানোর ফাংশন
-  function handleSubmit(event: FormEvent<HTMLFormElement>): void {
+  // ফর্ম সাবমিট করলে Better Auth-এর signIn.email দিয়ে লগইন এবং shadcn toast দেখানোর ফাংশন
+  async function handleSubmit(
+    event: FormEvent<HTMLFormElement>
+  ): Promise<void> {
     event.preventDefault()
-    console.log("Login form submitted:", { email, password })
+
+    const trimmedEmail = email.trim()
+
+    // ইমেইল ও পাসওয়ার্ড খালি থাকলে সার্ভার কল না করেই এরর toast দেখানো হচ্ছে
+    if (!trimmedEmail || !password) {
+      toast.add({
+        title: "Missing credentials",
+        description: "Please enter both your email address and password.",
+        type: "error",
+      })
+      return
+    }
+
+    setIsSubmitting(true)
+
+    try {
+      // Better Auth-এর signIn.email কল করে ইমেইল ও পাসওয়ার্ড যাচাই করা হচ্ছে
+      const { data, error } = await signIn.email({
+        email: trimmedEmail,
+        password,
+      })
+
+      // ভুল ইমেইল বা পাসওয়ার্ড হলে সার্ভারের এরর মেসেজ toast-এ দেখানো হচ্ছে
+      if (error) {
+        toast.add({
+          title: "Login failed",
+          description:
+            error.message ?? "Invalid email or password. Please try again.",
+          type: "error",
+        })
+        return
+      }
+
+      // লগইন সফল হলে স্বাগতম toast দেখিয়ে হোম পেজে রিডাইরেক্ট করা হচ্ছে
+      toast.add({
+        title: "Login successful!",
+        description: data?.user?.name
+          ? `Welcome back, ${data.user.name}.`
+          : "Welcome back to RailSheba.",
+        type: "success",
+      })
+
+      router.push("/")
+      router.refresh()
+    } catch {
+      // নেটওয়ার্ক বা অপ্রত্যাশিত সার্ভার সমস্যা হলে এরর toast দেখানো হচ্ছে
+      toast.add({
+        title: "Something went wrong",
+        description: "Unable to reach the server. Please try again.",
+        type: "error",
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
     <main className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-slate-50 px-4 py-12 sm:px-6">
+      {/* লগইন কার্ডের মূল কন্টেইনার */}
       <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg shadow-slate-200/60">
+        {/* কার্ডের ওপরে RailSheba-এর ব্র্যান্ড কালারের অ্যাকসেন্ট লাইন */}
         <div
           aria-hidden="true"
           className="h-1.5 w-full bg-linear-to-r from-emerald-800 via-emerald-700 to-emerald-600"
         />
 
         <div className="p-7 sm:p-8">
-          {/* Card Header */}
+          {/* কার্ডের হেডার: ট্রেনের আইকন, শিরোনাম ও সংক্ষিপ্ত নির্দেশনা */}
           <div className="text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-800 shadow-sm ring-1 ring-emerald-900/10">
               <TrainFront aria-hidden="true" className="h-6 w-6 text-white" />
@@ -40,6 +111,7 @@ export default function LoginPage() {
 
           {/* লগইন ফর্ম: সাবমিট করলে handleSubmit চলবে */}
           <form onSubmit={handleSubmit} className="mt-7 space-y-4" noValidate>
+            {/* ইমেইল ইনপুট */}
             <div>
               <label
                 htmlFor="email"
@@ -57,14 +129,16 @@ export default function LoginPage() {
                   type="email"
                   autoComplete="email"
                   required
+                  disabled={isSubmitting}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="passenger@example.com"
-                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-3.5 pl-10 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none"
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-3.5 pl-10 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 />
               </div>
             </div>
 
+            {/* পাসওয়ার্ড ইনপুট: বক্সের ডান পাশে চোখের আইকন দিয়ে দেখা/লুকানো যাবে */}
             <div>
               <label
                 htmlFor="password"
@@ -82,10 +156,11 @@ export default function LoginPage() {
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
                   required
+                  disabled={isSubmitting}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-11 pl-10 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none"
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-11 pl-10 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-emerald-700 focus:bg-white focus:ring-2 focus:ring-emerald-700/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 />
                 <button
                   type="button"
@@ -103,16 +178,30 @@ export default function LoginPage() {
               </div>
             </div>
 
+            {/* লগইন সাবমিট বাটন (লোডিং অবস্থায় ডিজেবল ও স্পিনার দেখাবে) */}
             <button
               type="submit"
-              className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+              disabled={isSubmitting}
+              className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-70"
             >
-              <LogIn aria-hidden="true" className="h-4 w-4" />
-              <span>Sign In</span>
+              {isSubmitting ? (
+                <>
+                  <Loader2
+                    aria-hidden="true"
+                    className="h-4 w-4 animate-spin"
+                  />
+                  <span>Signing In...</span>
+                </>
+              ) : (
+                <>
+                  <LogIn aria-hidden="true" className="h-4 w-4" />
+                  <span>Sign In</span>
+                </>
+              )}
             </button>
           </form>
 
-          {/* Card Footer */}
+          {/* নতুন ইউজার হলে রেজিস্ট্রেশন পেজে যাওয়ার লিংক */}
           <p className="mt-6 border-t border-slate-100 pt-5 text-center text-sm text-slate-600">
             Don&apos;t have an account?{" "}
             <Link
