@@ -3,15 +3,12 @@ import {
   CalendarClock,
   ClipboardList,
   CreditCard,
-  Headset,
   LayoutDashboard,
   MapPin,
   QrCode,
   Search,
-  ShieldCheck,
   Ticket,
   TrainFront,
-  User,
   UserCog,
 } from "lucide-react"
 import type { ComponentType } from "react"
@@ -131,35 +128,29 @@ export const ADMIN_ROLE_NAV: readonly DashboardNavItem[] = [
   },
 ]
 
-// লগইন না থাকলে প্রিভিউ মোডে সব পোর্টালের প্রবেশ লিংক দেখানো হবে (রাউট আনপ্রটেক্টেড থাকা অবস্থায়)
-export const GUEST_PREVIEW_NAV: readonly DashboardNavItem[] = [
-  {
-    label: "Dashboard Hub",
-    href: "/dashboard",
-    tooltip: "All Role Portals",
-    icon: LayoutDashboard,
-  },
-  {
-    label: "User Portal",
-    href: "/dashboard/user",
-    tooltip: "Passenger Workspace",
-    icon: User,
-  },
-  {
-    label: "Operator Portal",
-    href: "/dashboard/operator",
-    tooltip: "Operator Workspace",
-    icon: Headset,
-  },
-  {
-    label: "Admin Portal",
-    href: "/dashboard/admin",
-    tooltip: "Admin Workspace",
-    icon: ShieldCheck,
-  },
-]
+export function isUserRole(rawRole?: string | null): rawRole is UserRole {
+  return rawRole === "user" || rawRole === "operator" || rawRole === "admin"
+}
 
-// রোল অনুযায়ী মেনু আইটেম রিটার্ন করার রিইউজেবল ফাংশন
+export function normalizeUserRole(rawRole?: string | null): UserRole {
+  return isUserRole(rawRole) ? rawRole : "user"
+}
+
+// প্রতিটি রোলের নিজস্ব ড্যাশবোর্ড হোম রাউট রিটার্ন করে
+export function getDashboardHomeForRole(rawRole?: string | null): string {
+  if (rawRole === "admin") {
+    return "/dashboard/admin"
+  }
+  if (rawRole === "operator") {
+    return "/dashboard/operator"
+  }
+  if (rawRole === "user") {
+    return "/dashboard/user"
+  }
+  return "/login"
+}
+
+// শুধুমাত্র নির্দিষ্ট রোলের মেনু আইটেম রিটার্ন করার রিইউজেবল ফাংশন (রোল না থাকলে কোনো মেনু দেখাবে না)
 export function getNavItemsForRole(
   rawRole?: string | null
 ): readonly DashboardNavItem[] {
@@ -172,7 +163,7 @@ export function getNavItemsForRole(
   if (rawRole === "user") {
     return USER_ROLE_NAV
   }
-  return GUEST_PREVIEW_NAV
+  return []
 }
 
 // রোল অনুযায়ী ডিসপ্লে নাম ও ব্যাজ কালার রিটার্ন করার রিইউজেবল হেল্পার
@@ -204,38 +195,7 @@ export function getRoleDisplayMeta(rawRole?: string | null): RoleDisplayMeta {
   return {
     role: "guest",
     label: "Guest",
-    portalLabel: "Role Portals",
+    portalLabel: "Portal",
     badgeClass: "border-slate-200 bg-slate-50 text-slate-600",
   }
-}
-
-const PORTAL_NAV_BY_PREFIX: ReadonlyArray<{
-  prefix: string
-  context: PortalNavContext
-}> = [
-  {
-    prefix: "/dashboard/admin",
-    context: { portalLabel: "Admin Menu", items: ADMIN_ROLE_NAV },
-  },
-  {
-    prefix: "/dashboard/operator",
-    context: { portalLabel: "Operator Menu", items: OPERATOR_ROLE_NAV },
-  },
-  {
-    prefix: "/dashboard/user",
-    context: { portalLabel: "User Menu", items: USER_ROLE_NAV },
-  },
-]
-
-// বর্তমান রুট পাথ (/dashboard/admin, /dashboard/operator, /dashboard/user) অনুযায়ী সেই পোর্টালের সাইডবার মেনু রিটার্ন করে
-export function getNavContextForPathname(pathname: string): PortalNavContext {
-  const matched = PORTAL_NAV_BY_PREFIX.find(
-    ({ prefix }) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-  )
-  return (
-    matched?.context ?? {
-      portalLabel: "Role Portals",
-      items: GUEST_PREVIEW_NAV,
-    }
-  )
 }

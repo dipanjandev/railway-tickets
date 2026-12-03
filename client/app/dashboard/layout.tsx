@@ -6,6 +6,8 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { requireDashboardUser } from "@/lib/dashboard-auth"
+import { getRoleDisplayMeta } from "@/lib/dashboard-nav"
 import Link from "next/link"
 import type { ReactNode } from "react"
 
@@ -13,23 +15,26 @@ interface DashboardLayoutProps {
   children: ReactNode
 }
 
-// shadcn/ui SidebarProvider ও SidebarInset ব্যবহার করে ফুল-স্ক্রিন ড্যাশবোর্ড লেআউট
-// TODO: পরবর্তীতে ইউজারের role অনুযায়ী (/dashboard/admin, /dashboard/operator, /dashboard/user) প্রটেক্ট করা হবে
-export default function DashboardLayout({
+// সার্ভার-সাইড সেশন যাচাইসহ shadcn/ui SidebarProvider ও SidebarInset ড্যাশবোর্ড লেআউট
+export default async function DashboardLayout({
   children,
 }: Readonly<DashboardLayoutProps>) {
+  // লগইন করা না থাকলে এখান থেকেই /login-এ পাঠিয়ে দেওয়া হবে
+  const currentUser = await requireDashboardUser()
+  const roleMeta = getRoleDisplayMeta(currentUser.role)
+
   return (
     <TooltipProvider>
       <SidebarProvider>
-        <AppSidebar />
+        <AppSidebar initialUser={currentUser} />
         <SidebarInset className="bg-slate-50">
-          {/* ড্যাশবোর্ডের টপ বার: সাইডবার টগল বাটন ও শিরোনাম */}
+          {/* ড্যাশবোর্ডের টপ বার: সাইডবার টগল বাটন, পোর্টালের নাম ও হোমপেজ লিংক */}
           <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur-md sm:px-6">
             <div className="flex items-center gap-2.5">
               <SidebarTrigger className="text-slate-700 hover:bg-emerald-50 hover:text-emerald-900" />
               <Separator orientation="vertical" className="h-4 bg-slate-200" />
               <span className="text-sm font-semibold text-slate-800">
-                RailSheba Dashboard
+                RailSheba {roleMeta.label} Dashboard
               </span>
             </div>
 

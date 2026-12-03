@@ -15,23 +15,21 @@ import {
   SidebarSeparator,
 } from "@/components/ui/sidebar"
 import { useSession } from "@/lib/auth-client"
+import type { DashboardSessionUser } from "@/lib/dashboard-auth"
 import {
   type DashboardNavItem,
-  getNavContextForPathname,
+  getDashboardHomeForRole,
+  getNavItemsForRole,
   getRoleDisplayMeta,
+  normalizeUserRole,
 } from "@/lib/dashboard-nav"
-import { ArrowLeft, LayoutDashboard, TrainFront } from "lucide-react"
+import { ArrowLeft, TrainFront } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
-const WORKSPACE_OVERVIEW_ITEMS: readonly DashboardNavItem[] = [
-  {
-    label: "Dashboard Hub",
-    href: "/dashboard",
-    tooltip: "All Role Workspaces",
-    icon: LayoutDashboard,
-  },
-]
+interface AppSidebarProps {
+  initialUser: DashboardSessionUser
+}
 
 const BACK_TO_SITE_ITEMS: readonly DashboardNavItem[] = [
   {
@@ -42,33 +40,36 @@ const BACK_TO_SITE_ITEMS: readonly DashboardNavItem[] = [
   },
 ]
 
-export function AppSidebar() {
-  const pathname = usePathname() ?? "/dashboard"
+export function AppSidebar({ initialUser }: AppSidebarProps) {
+  const pathname = usePathname() ?? "/"
   const { data: session } = useSession()
-  const currentUser = session?.user ?? null
-  const roleMeta = getRoleDisplayMeta(currentUser?.role)
+
+  const activeName = session?.user?.name ?? initialUser.name
+  const activeEmail = session?.user?.email ?? initialUser.email
+  const activeImage = session?.user?.image ?? initialUser.image
+  const activeRole = normalizeUserRole(
+    session?.user?.role ?? initialUser.role
+  )
+
+  const roleMeta = getRoleDisplayMeta(activeRole)
+  const roleNavItems = getNavItemsForRole(activeRole)
+  const roleHomeHref = getDashboardHomeForRole(activeRole)
 
   const initial =
-    currentUser?.name?.trim().charAt(0).toUpperCase() ||
-    currentUser?.email?.trim().charAt(0).toUpperCase() ||
-    "G"
-
-  const portalNav = getNavContextForPathname(pathname)
-  const isHubRoute = pathname === "/dashboard"
-  const secondaryItems = isHubRoute
-    ? BACK_TO_SITE_ITEMS
-    : [...WORKSPACE_OVERVIEW_ITEMS, ...BACK_TO_SITE_ITEMS]
+    activeName.trim().charAt(0).toUpperCase() ||
+    activeEmail.trim().charAt(0).toUpperCase() ||
+    "U"
 
   return (
     <Sidebar collapsible="icon" className="border-r border-slate-200 bg-white">
-      {/* সাইডবার হেডার: RailSheba ব্র্যান্ড লোগো */}
+      {/* সাইডবার হেডার: RailSheba ব্র্যান্ড লোগো (ক্লিক করলে নিজস্ব পোর্টালের হোমে যাবে) */}
       <SidebarHeader className="border-b border-slate-100 py-3">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
               size="lg"
-              tooltip="RailSheba Workspace"
-              render={<Link href="/dashboard" />}
+              tooltip={`${roleMeta.label} Portal`}
+              render={<Link href={roleHomeHref} />}
               className="hover:bg-emerald-50"
             >
               <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-800 text-white shadow-xs">
@@ -79,7 +80,7 @@ export function AppSidebar() {
                   RailSheba
                 </span>
                 <span className="truncate text-[11px] font-medium text-emerald-700">
-                  Control Workspace
+                  {roleMeta.label} Workspace
                 </span>
               </div>
             </SidebarMenuButton>
@@ -88,11 +89,10 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        {/* বর্তমান পাথ অনুযায়ী শুধুমাত্র সেই পোর্টালের মেনুই দেখানো হচ্ছে (/dashboard/admin -> Admin, /dashboard/operator -> Operator, /dashboard/user -> User) */}
-        {/* TODO: পরবর্তীতে রোল-ভিত্তিক রেস্ট্রিকশন চালু করলে রাউট প্রটেকশন ও getNavItemsForRole(currentUser?.role) যুক্ত করা হবে */}
+        {/* লগইন করা ইউজারের সেট করা রোল অনুযায়ী শুধুমাত্র তার নিজের লিংকগুলোই দেখানো হচ্ছে */}
         <SidebarNavGroup
-          label={portalNav.portalLabel}
-          items={portalNav.items}
+          label={roleMeta.portalLabel}
+          items={roleNavItems}
           pathname={pathname}
         />
 
@@ -100,7 +100,7 @@ export function AppSidebar() {
 
         <SidebarNavGroup
           label="Navigation"
-          items={secondaryItems}
+          items={BACK_TO_SITE_ITEMS}
           pathname={pathname}
         />
       </SidebarContent>
@@ -111,17 +111,14 @@ export function AppSidebar() {
           <SidebarMenuItem>
             <div className="flex items-center gap-2.5 px-2 py-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
               <Avatar size="default">
-                <AvatarImage
-                  src={currentUser?.image ?? undefined}
-                  alt={currentUser?.name ?? "Guest"}
-                />
+                <AvatarImage src={activeImage ?? undefined} alt={activeName} />
                 <AvatarFallback className="bg-emerald-800 text-xs font-bold text-white">
                   {initial}
                 </AvatarFallback>
               </Avatar>
               <div className="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
                 <span className="truncate text-sm font-semibold text-slate-900">
-                  {currentUser?.name ?? "Guest Preview"}
+                  {activeName}
                 </span>
                 <span className="mt-0.5 flex items-center gap-1.5">
                   <Badge
