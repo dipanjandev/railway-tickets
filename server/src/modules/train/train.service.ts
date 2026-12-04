@@ -60,6 +60,49 @@ export type UpdateTrainInput = Partial<CreateTrainInput> & {
   isActive?: boolean | undefined;
 };
 
+export type TrainClassFilter = "ALL" | "SHOVON_CHAIR" | "SNIGDHA" | "AC_B";
+
+export interface TrainSearchFilters {
+  from?: string | undefined;
+  to?: string | undefined;
+  date?: string | undefined;
+  seatClass?: TrainClassFilter | undefined;
+}
+
+// ইউজারের ফ্রি-টেক্সট ইনপুট থেকে নিরাপদ regex তৈরির হেল্পার
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// স্টেশনের নাম, শহর অথবা কোড অনুযায়ী stations কালেকশন থেকে মিল থাকা স্টেশন আইডি খুঁজে বের করা
+async function findMatchingStationIds(searchTerm: string): Promise<ObjectId[]> {
+  const escaped = escapeRegex(searchTerm.trim());
+  if (!escaped) {
+    return [];
+  }
+
+  const exactCodeRegex = new RegExp(`^${escaped}$`, "i");
+  const partialNameRegex = new RegExp(escaped, "i");
+
+  const matchedStations = await stationCollection
+    .find(
+      {
+        isActive: { $ne: false },
+        $or: [
+          { code: exactCodeRegex },
+          { name: partialNameRegex },
+          { city: partialNameRegex },
+        ],
+      },
+      { projection: { _id: 1 } }
+    )
+    .toArray();
+
+  return matchedStations
+    .map((station) => station._id)
+    .filter((id): id is ObjectId => id instanceof ObjectId);
+}
+
 // স্টেশনের কোড দিয়ে ডেটাবেজ থেকে আসল stationId খুঁজে বের করা অথবা নতুন স্টেশন তৈরি করা
 async function resolveRouteStops(stops: RouteStopInput[]): Promise<RouteStop[]> {
   const sortedStops = [...stops].sort((a, b) => a.stopOrder - b.stopOrder);
@@ -115,9 +158,84 @@ async function resolveRouteStops(stops: RouteStopInput[]): Promise<RouteStop[]> 
   return resolved;
 }
 
-// সব ট্রেনের তালিকা নিয়ে আসার সার্ভিস
-async function getAllTrains() {
-  return trainCollection.find({}).sort({ createdAt: -1 }).toArray();
+// সব ট্রেন অথবা সার্চ ফিল্টার (from, to, date, class) অনুযায়ী ট্রেনের তালিকা নিয়ে আসার সার্ভিস
+async function getAllTrains(filters?: TrainSearchFilters) {
+  const from = filters?.from?.trim();
+  const to = filters?.to?.trim();
+  const date = filters?.date?.trim();
+  const seatClass = filters?.seatClass;
+
+  const hasSearchFilter = Boolean(
+    from || to || date || (seatClass && seatClass !== "ALL")
+  );
+
+  // কোনো সার্চ ফিল্টার না থাকলে (যেমন ড্যাশবোর্ড তালিকা) সব ট্রেন রিটার্ন করা হবে
+  if (!hasSearchFilter) {
+    return trainCollection.find({}).sort({ createdAt: -1 }).toArray();
+  }
+
+  // সার্চ মোডে কেবল সক্রিয় ট্রেন এবং নির্বাচিত আসন শ্রেণি (যদি ALL না হয়) ফিল্টার করা হচ্ছে
+  // নোট: এখনো Schedules কালেকশন তৈরি হয়নি, তাই date প্যারামটি ভ্যালিডেট করে রাখা হয়েছে
+  const query: Record<string, unknown> = { isActive: true };
+  if (seatClass && seatClass !== "ALL") {
+    query["coaches.classType"] = seatClass;
+  }
+
+  let fromStationIdSet: Set<string> | null = null;
+  let toStationIdSet: Set<string> | null = null;
+
+  if (from) {
+    const fromIds = await findMatchingStationIds(from);
+    if (fromIds.length === 0) {
+      return [];
+    }
+    fromStationIdSet = new Set(fromIds.map((id) => String(id)));
+    query["routeStops.stationId"] = { $in: fromIds };
+  }
+
+  if (to) {
+    const toIds = await findMatchingStationIds(to);
+    if (toIds.length === 0) {
+      return [];
+    }
+    toStationIdSet = new Set(toIds.map((id) => String(id)));
+  }
+
+  const candidates = await trainCollection
+    .find(query)
+    .sort({ createdAt: -1 })
+    .toArray();
+
+  if (!fromStationIdSet && !toStationIdSet) {
+    return candidates;
+  }
+
+  // সেগমেন্ট দিকনির্দেশনা (fromStop.stopOrder < toStop.stopOrder) যাচাই করা হচ্ছে
+  return candidates.filter((train) => {
+    const matchingFromStops = fromStationIdSet
+      ? train.routeStops.filter((stop) =>
+          fromStationIdSet.has(String(stop.stationId))
+        )
+      : train.routeStops;
+
+    const matchingToStops = toStationIdSet
+      ? train.routeStops.filter((stop) =>
+          toStationIdSet.has(String(stop.stationId))
+        )
+      : train.routeStops;
+
+    if (fromStationIdSet && toStationIdSet) {
+      return matchingFromStops.some((fromStop) =>
+        matchingToStops.some((toStop) => fromStop.stopOrder < toStop.stopOrder)
+      );
+    }
+
+    if (fromStationIdSet) {
+      return matchingFromStops.length > 0;
+    }
+
+    return matchingToStops.length > 0;
+  });
 }
 
 // আইডি দিয়ে নির্দিষ্ট একটি ট্রেনের তথ্য নিয়ে আসার সার্ভিস

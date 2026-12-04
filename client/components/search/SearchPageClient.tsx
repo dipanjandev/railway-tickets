@@ -48,7 +48,7 @@ export interface SearchPageClientProps {
   hasInitialSearch: boolean
 }
 
-// সার্চ পেজের ক্লায়েন্ট র‍্যাপার: সার্চ বাটনে ক্লিক হলে ফিল্টার ছাড়াই সব ট্রেন লোড করে মোট সংখ্যা দেখায়
+// সার্চ পেজের ক্লায়েন্ট র‍্যাপার: সার্চ বাটনে ক্লিক হলে সার্চ ফিল্টার অনুযায়ী ট্রেন লোড করে মোট সংখ্যা দেখায়
 export function SearchPageClient({
   initialFrom,
   initialTo,
@@ -66,7 +66,7 @@ export function SearchPageClient({
     ? `${currentSearchKey}::${reloadNonce}`
     : ""
 
-  // হোমপেজ বা সার্চ পেজ থেকে Search Trains সাবমিট করা হলে সার্ভার থেকে সব ট্রেন লোড করা হচ্ছে
+  // হোমপেজ বা সার্চ পেজ থেকে Search Trains সাবমিট করা হলে নির্বাচিত ফিল্টার দিয়ে সার্ভার থেকে ট্রেন লোড করা হচ্ছে
   useEffect(() => {
     if (!activeRequestKey) {
       return
@@ -74,7 +74,16 @@ export function SearchPageClient({
 
     let isMounted = true
 
-    apiFetch<TrainRecordDto[]>("/trains")
+    const query = new URLSearchParams({
+      from: initialFrom,
+      to: initialTo,
+      class: initialClass,
+    })
+    if (initialDate) {
+      query.set("date", initialDate)
+    }
+
+    apiFetch<TrainRecordDto[]>(`/trains?${query.toString()}`)
       .then((data) => {
         if (isMounted) {
           setFetchResult({
@@ -109,7 +118,7 @@ export function SearchPageClient({
     return () => {
       isMounted = false
     }
-  }, [activeRequestKey])
+  }, [activeRequestKey, initialFrom, initialTo, initialDate, initialClass])
 
   // বর্তমান রিকোয়েস্ট কী-এর সাথে মিল রেখে লোডিং, এরর ও ট্রেন লিস্ট ডিরাইভ করা হচ্ছে
   const isCurrentResultReady =
@@ -173,10 +182,10 @@ export function SearchPageClient({
             </div>
             <div className="space-y-1">
               <CardTitle className="text-base text-slate-900">
-                Loading train data...
+                Searching trains...
               </CardTitle>
               <CardDescription className="text-xs text-slate-500">
-                Fetching all trains from the server.
+                Loading trains matching {initialFrom} → {initialTo}.
               </CardDescription>
             </div>
           </CardHeader>
@@ -225,21 +234,24 @@ export function SearchPageClient({
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-sm font-medium text-slate-600">
-                    Total Trains Loaded
+                    Matching Trains Found
                   </p>
                   <Badge
                     variant="secondary"
                     className="bg-emerald-50 text-emerald-800"
                   >
-                    All Trains (Unfiltered)
+                    {initialClass === "ALL" ? "All Classes" : initialClass}
                   </Badge>
                 </div>
                 <p className="mt-1 text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
                   {trains.length}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Searched route: {initialFrom} → {initialTo}
+                  Route: {initialFrom} → {initialTo}
                   {initialDate ? ` • ${initialDate}` : ""}
+                  {trains.length === 0
+                    ? " — No active trains found for this filter."
+                    : ""}
                 </p>
               </div>
             </div>

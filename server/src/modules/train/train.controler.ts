@@ -68,6 +68,29 @@ const updateTrainSchema = createTrainSchema.partial().extend({
   isActive: z.boolean().optional(),
 });
 
+// পাবলিক ট্রেন সার্চ কুয়েরি প্যারামিটার ভ্যালিডেশন স্কিমা
+const optionalQueryString = z.preprocess(
+  (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+  z.string().trim().max(100).optional()
+);
+
+const trainSearchQuerySchema = z.object({
+  from: optionalQueryString,
+  to: optionalQueryString,
+  date: z.preprocess(
+    (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+    z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format (expected YYYY-MM-DD).")
+      .optional()
+  ),
+  class: z.preprocess(
+    (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+    z.enum(["ALL", "SHOVON_CHAIR", "SNIGDHA", "AC_B"]).optional()
+  ),
+});
+
 // রিকোয়েস্ট থেকে ইউজার আইডি নিয়ে ডাটাবেজ থেকে রোল যাচাই করার হেল্পার (শুধু operator ও admin অনুমোদিত)
 // TODO: পরবর্তীতে Better Auth সেশন মিডলওয়্যার যুক্ত হলে সেশন কুকি থেকে ইউজার যাচাই করা হবে
 async function resolveTrainActor(req: Request, res: Response): Promise<TrainActor | null> {
@@ -115,10 +138,28 @@ async function resolveTrainActor(req: Request, res: Response): Promise<TrainActo
   };
 }
 
-// সব ট্রেন দেখার কন্ট্রোলার (GET /api/v1/trains)
-async function getAllTrains(_req: Request, res: Response) {
+// সব ট্রেন অথবা সার্চ ফিল্টার অনুযায়ী ট্রেন দেখার কন্ট্রোলার (GET /api/v1/trains)
+async function getAllTrains(req: Request, res: Response) {
+  const parsed = trainSearchQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "Invalid train search query parameters.",
+        details: parsed.error.flatten(),
+      },
+    });
+    return;
+  }
+
   try {
-    const trains = await trainService.getAllTrains();
+    const trains = await trainService.getAllTrains({
+      from: parsed.data.from,
+      to: parsed.data.to,
+      date: parsed.data.date,
+      seatClass: parsed.data.class,
+    });
     res.status(200).json({ success: true, data: trains });
   } catch (error) {
     res.status(500).json({
