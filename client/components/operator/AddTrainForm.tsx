@@ -1,14 +1,13 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
   AlertCircle,
   ArrowLeft,
-  CheckCircle2,
   Loader2,
   Plus,
-  RefreshCw,
   Save,
   TrainFront,
   Trash2,
@@ -309,56 +308,24 @@ interface AddTrainFormProps {
   currentUserId?: string
 }
 
-// অপারেটর ও অ্যাডমিনের জন্য নতুন ট্রেন যোগ এবং সংরক্ষিত ট্রেন দেখার কম্পোনেন্ট
+// অপারেটর ও অ্যাডমিনের জন্য নতুন ট্রেন তৈরি ও সার্ভারে সংরক্ষণের ফর্ম কম্পোনেন্ট
 export function AddTrainForm({
   portalRole = "operator",
   currentUserId,
 }: AddTrainFormProps) {
+  const router = useRouter()
   const { data: session } = useSession()
   const actorUserId = currentUserId ?? session?.user?.id ?? ""
+
+  const trainsListHref =
+    portalRole === "admin"
+      ? "/dashboard/admin/trains"
+      : "/dashboard/operator/trains"
 
   const [formData, setFormData] =
     useState<AddTrainFormState>(INITIAL_FORM_STATE)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  const [savedTrains, setSavedTrains] = useState<SavedTrainDto[]>([])
-  const [isLoadingTrains, setIsLoadingTrains] = useState(true)
-
-  // সার্ভার থেকে বিদ্যমান ট্রেনের তালিকা লোড করার ফাংশন (GET /api/v1/trains)
-  const fetchTrains = useCallback(async () => {
-    setIsLoadingTrains(true)
-    try {
-      const data = await apiFetch<SavedTrainDto[]>("/trains")
-      setSavedTrains(data)
-    } catch {
-      // প্রাথমিক লোডে সার্ভার অফ থাকলে ইউজারকে ফর্ম ব্যবহারে বাধা না দিয়ে তালিকা খালি রাখা হচ্ছে
-    } finally {
-      setIsLoadingTrains(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    let active = true
-
-    apiFetch<SavedTrainDto[]>("/trains")
-      .then((data) => {
-        if (active) {
-          setSavedTrains(data)
-        }
-      })
-      .catch(() => {
-        // প্রাথমিক লোডে সার্ভার অফ থাকলে তালিকা খালি রাখা হচ্ছে
-      })
-      .finally(() => {
-        if (active) {
-          setIsLoadingTrains(false)
-        }
-      })
-
-    return () => {
-      active = false
-    }
-  }, [])
 
   // নতুন রুট স্টপ যোগ করার হ্যান্ডলার
   function handleAddStop() {
@@ -513,14 +480,15 @@ export function AddTrainForm({
         body: JSON.stringify(payload),
       })
 
-      setSavedTrains((prev) => [createdTrain, ...prev])
-      setFormData(INITIAL_FORM_STATE)
-
       toast.add({
         title: "Train Saved Successfully",
         description: `${createdTrain.name} (#${createdTrain.trainNumber}) সার্ভারে সংরক্ষিত হয়েছে।`,
         type: "success",
       })
+
+      setFormData(INITIAL_FORM_STATE)
+      router.push(trainsListHref)
+      router.refresh()
     } catch (error) {
       const message =
         error instanceof ApiClientError
@@ -562,15 +530,11 @@ export function AddTrainForm({
           </div>
 
           <Link
-            href={
-              portalRole === "admin"
-                ? "/dashboard/admin"
-                : "/dashboard/operator"
-            }
+            href={trainsListHref}
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
             <ArrowLeft className="mr-2 size-4" />
-            {portalRole === "admin" ? "Back to Admin" : "Back to Operator"}
+            Back to Trains
           </Link>
         </CardHeader>
       </Card>
@@ -930,69 +894,6 @@ export function AddTrainForm({
           </Button>
         </div>
       </form>
-
-      {/* ৪. সার্ভারে সংরক্ষিত ট্রেনগুলোর তালিকা */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-4">
-          <div>
-            <CardTitle className="text-base">Saved Trains on Server</CardTitle>
-            <CardDescription>
-              MongoDB-তে সংরক্ষিত ট্রেনগুলোর তালিকা ({savedTrains.length}টি)
-            </CardDescription>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={isLoadingTrains}
-            onClick={() => void fetchTrains()}
-          >
-            <RefreshCw
-              className={`mr-1.5 size-4 ${isLoadingTrains ? "animate-spin" : ""}`}
-            />
-            Refresh
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {isLoadingTrains ? (
-            <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" />
-              <span>Loading trains from server...</span>
-            </div>
-          ) : savedTrains.length === 0 ? (
-            <p className="py-4 text-sm text-muted-foreground">
-              এখনো কোনো ট্রেন যোগ করা হয়নি। উপরের ফর্ম থেকে প্রথম ট্রেনটি যোগ করুন।
-            </p>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {savedTrains.map((train) => (
-                <div
-                  key={train._id}
-                  className="flex items-start justify-between gap-3 rounded-lg border p-3.5"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold">{train.name}</span>
-                      <Badge variant="outline">#{train.trainNumber}</Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {train.routeStops.length} stops • {train.coaches.length}{" "}
-                      coaches
-                      {train.createdByRole
-                        ? ` • Added by ${train.createdByRole}`
-                        : ""}
-                    </p>
-                  </div>
-                  <Badge variant={train.isActive ? "default" : "secondary"}>
-                    <CheckCircle2 className="mr-1 size-3" />
-                    {train.isActive ? "Active" : "Inactive"}
-                  </Badge>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
     </div>
   )
 }
