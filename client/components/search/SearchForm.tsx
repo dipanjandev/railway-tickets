@@ -17,12 +17,20 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react"
 import { useRouter } from "next/navigation"
 import { type FormEvent, useId, useState } from "react"
 
+export interface SearchSubmitPayload {
+  from: string
+  to: string
+  date: string
+  seatClass: SeatClassOption
+}
+
 export interface SearchFormProps {
   initialFrom?: string
   initialTo?: string
   initialDate?: string
   initialClass?: SeatClassOption
   className?: string
+  onSearchSubmit?: (payload: SearchSubmitPayload) => void
 }
 
 // লোকাল টাইমজোন অনুযায়ী আজকের তারিখ YYYY-MM-DD ফরম্যাটে বের করার হেল্পার
@@ -41,6 +49,7 @@ export function SearchForm({
   initialDate,
   initialClass = "ALL",
   className,
+  onSearchSubmit,
 }: Readonly<SearchFormProps>) {
   const router = useRouter()
   const stationDatalistId = useId()
@@ -107,6 +116,13 @@ export function SearchForm({
       to: trimmedTo,
       date: journeyDate,
       class: seatClass,
+    })
+
+    onSearchSubmit?.({
+      from: trimmedFrom,
+      to: trimmedTo,
+      date: journeyDate,
+      seatClass,
     })
 
     router.push(`/search?${query.toString()}`)
