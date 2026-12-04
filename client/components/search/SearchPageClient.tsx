@@ -20,6 +20,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { ApiClientError, apiFetch } from "@/lib/api-client"
+import { useSession } from "@/lib/auth-client"
 import type { SeatClassOption } from "@/lib/search-options"
 import { AlertCircle, Loader2, RefreshCw, TrainFront } from "lucide-react"
 import { useRouter } from "next/navigation"
@@ -46,6 +47,7 @@ export function SearchPageClient({
   initialClass,
 }: Readonly<SearchPageClientProps>) {
   const router = useRouter()
+  const { data: session, isPending: isSessionPending } = useSession()
   const [fetchResult, setFetchResult] = useState<TrainFetchResult | null>(null)
   const [reloadNonce, setReloadNonce] = useState<number>(0)
   const [selectedTrainId, setSelectedTrainId] = useState<string | null>(null)
@@ -288,9 +290,23 @@ export function SearchPageClient({
                     const detailQuery = new URLSearchParams({
                       returnTo: currentSearchUrl,
                     })
-                    router.push(
-                      `/trains/${selectedTrain._id}?${detailQuery.toString()}`
-                    )
+                    const targetDetailUrl = `/trains/${selectedTrain._id}?${detailQuery.toString()}`
+
+                    // লগইন না থাকলে ডিটেইলস পেজে না নিয়ে callbackUrl-সহ লগইন পেজে পাঠানো হচ্ছে
+                    if (!isSessionPending && !session?.user) {
+                      toast.add({
+                        title: "Login Required",
+                        description:
+                          "Please sign in first to view train details and select seats.",
+                        type: "info",
+                      })
+                      router.push(
+                        `/login?callbackUrl=${encodeURIComponent(targetDetailUrl)}`
+                      )
+                      return
+                    }
+
+                    router.push(targetDetailUrl)
                   }}
                 />
               ))}

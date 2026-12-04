@@ -1,5 +1,11 @@
 import { TrainDetailClient } from "@/components/train/TrainDetailClient"
+import {
+  getQueryParam,
+  resolveSafeSearchReturnTo,
+} from "@/lib/auth-redirect"
+import { getServerDashboardUser } from "@/lib/dashboard-auth"
 import type { Metadata } from "next"
+import { redirect } from "next/navigation"
 
 export const metadata: Metadata = {
   title: "Train Details | RailSheba",
@@ -10,31 +16,6 @@ export const metadata: Metadata = {
 interface TrainDetailPageProps {
   params: Promise<{ id: string }>
   searchParams: Promise<Record<string, string | string[] | undefined>>
-}
-
-function getQueryParam(
-  params: Record<string, string | string[] | undefined>,
-  key: string
-): string | undefined {
-  const value = params[key]
-  if (typeof value === "string") {
-    return value
-  }
-  return Array.isArray(value) ? value[0] : undefined
-}
-
-// শুধুমাত্র নিরাপদ অভ্যন্তরীণ সার্চ রাউটে (/search বা /traininfo) ফিরে যাওয়া নিশ্চিত করার হেল্পার
-function resolveSafeReturnTo(rawReturnTo: string | undefined): string {
-  const trimmed = rawReturnTo?.trim() ?? ""
-  if (
-    trimmed === "/traininfo" ||
-    trimmed === "/search" ||
-    trimmed.startsWith("/traininfo?") ||
-    trimmed.startsWith("/search?")
-  ) {
-    return trimmed
-  }
-  return "/traininfo"
 }
 
 // ফিরে যাওয়ার URL থেকে সার্চ ফিল্টার কনটেক্সট (from, to, date, class) বের করা হচ্ছে
@@ -67,9 +48,22 @@ export default async function TrainDetailPage({
     searchParams,
   ])
 
-  const safeReturnTo = resolveSafeReturnTo(
-    getQueryParam(resolvedSearchParams, "returnTo")
-  )
+  const rawReturnTo = getQueryParam(resolvedSearchParams, "returnTo")
+  const safeReturnTo = resolveSafeSearchReturnTo(rawReturnTo)
+
+  // লগইন না থাকলে ইউজারকে ডিটেইলস পেজে ঢুকতে না দিয়ে লগইন পেজে পাঠানো হচ্ছে (লগইন শেষে এখানেই ফিরে আসবে)
+  const currentUser = await getServerDashboardUser()
+  if (!currentUser) {
+    const detailQuery = new URLSearchParams()
+    if (rawReturnTo) {
+      detailQuery.set("returnTo", safeReturnTo)
+    }
+    const intendedUrl = detailQuery.toString()
+      ? `/trains/${id}?${detailQuery.toString()}`
+      : `/trains/${id}`
+    redirect(`/login?callbackUrl=${encodeURIComponent(intendedUrl)}`)
+  }
+
   const searchContext = parseSearchContext(safeReturnTo)
 
   return (
