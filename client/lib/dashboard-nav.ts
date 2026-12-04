@@ -109,6 +109,12 @@ export const ADMIN_ROLE_NAV: readonly DashboardNavItem[] = [
     icon: MapPin,
   },
   {
+    label: "Trains & Coaches",
+    href: "/dashboard/admin/trains",
+    tooltip: "Add, Manage & Delete Trains",
+    icon: TrainFront,
+  },
+  {
     label: "Daily Schedules",
     href: "/dashboard/admin/schedules",
     tooltip: "Manage Daily Schedules",

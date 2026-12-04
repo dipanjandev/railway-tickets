@@ -9,7 +9,7 @@ export const statements = {
   ...defaultStatements,
   ticket: ["book", "cancel-own", "verify"],
   schedule: ["view", "update-status", "manage"],
-  train: ["view", "create", "delete"],
+  train: ["view", "create", "update", "delete"],
   masterData: ["manage"],
 } as const
 
@@ -22,18 +22,18 @@ export const user = ac.newRole({
   train: ["view"],
 })
 
-// অপারেটর (TTE / Station Staff): টিকিট ভেরিফাই, শিডিউল আপডেট এবং নতুন ট্রেন যোগ ও ডিলিট করতে পারবেন
+// অপারেটর (TTE / Station Staff): টিকিট ভেরিফাই, শিডিউল আপডেট এবং ট্রেনের পূর্ণ CRUD করতে পারবেন
 export const operator = ac.newRole({
   ticket: ["verify"],
   schedule: ["view", "update-status"],
-  train: ["view", "create", "delete"],
+  train: ["view", "create", "update", "delete"],
 })
 
-// অ্যাডমিন: সিস্টেমের সব ক্ষমতা সহ ইউজারকে "operator" বা "admin"-এ প্রমোশন (set-role) দিতে পারবেন
+// অ্যাডমিন: সিস্টেমের সব ক্ষমতা সহ ট্রেনের পূর্ণ CRUD এবং ইউজার রোল প্রমোশন করতে পারবেন
 export const admin = ac.newRole({
   ...adminAc.statements,
   ticket: ["book", "cancel-own", "verify"],
   schedule: ["view", "update-status", "manage"],
-  train: ["view"],
+  train: ["view", "create", "update", "delete"],
   masterData: ["manage"],
 })

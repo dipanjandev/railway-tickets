@@ -38,6 +38,9 @@ export interface ITrain {
   routeStops: RouteStop[];
   coaches: CoachConfig[];
   fareConfig: Record<ClassType, FareRule>;
+  // যে অপারেটর বা অ্যাডমিন ট্রেনটি তৈরি করেছেন তার ইউজার আইডি ও রোল
+  createdBy: string;
+  createdByRole?: "operator" | "admin";
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
