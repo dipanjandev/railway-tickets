@@ -22,6 +22,7 @@ import { toast } from "@/components/ui/toast"
 import { ApiClientError, apiFetch } from "@/lib/api-client"
 import type { SeatClassOption } from "@/lib/search-options"
 import { AlertCircle, Loader2, RefreshCw, TrainFront } from "lucide-react"
+import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 
 interface TrainFetchResult {
@@ -44,6 +45,7 @@ export function SearchPageClient({
   initialDate,
   initialClass,
 }: Readonly<SearchPageClientProps>) {
+  const router = useRouter()
   const [fetchResult, setFetchResult] = useState<TrainFetchResult | null>(null)
   const [reloadNonce, setReloadNonce] = useState<number>(0)
   const [selectedTrainId, setSelectedTrainId] = useState<string | null>(null)
@@ -278,12 +280,17 @@ export function SearchPageClient({
                     )
                   }
                   onDetailsClick={(selectedTrain) => {
-                    toast.add({
-                      title: `${selectedTrain.name} (#${selectedTrain.trainNumber})`,
-                      description:
-                        "Train details view will be connected in the next step.",
-                      type: "info",
+                    // ডিটেইল পেজ থেকে ফিরে এলে ঠিক আগের সার্চ পেজ ও ফিল্টারে ফিরিয়ে আনতে বর্তমান URL সংরক্ষণ করা হচ্ছে
+                    const currentSearchUrl =
+                      typeof window !== "undefined"
+                        ? `${window.location.pathname}${window.location.search}`
+                        : "/traininfo"
+                    const detailQuery = new URLSearchParams({
+                      returnTo: currentSearchUrl,
                     })
+                    router.push(
+                      `/trains/${selectedTrain._id}?${detailQuery.toString()}`
+                    )
                   }}
                 />
               ))}

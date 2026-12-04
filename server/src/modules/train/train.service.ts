@@ -238,7 +238,7 @@ async function getAllTrains(filters?: TrainSearchFilters) {
   });
 }
 
-// আইডি দিয়ে নির্দিষ্ট একটি ট্রেনের তথ্য নিয়ে আসার সার্ভিস
+// আইডি দিয়ে নির্দিষ্ট একটি ট্রেনের তথ্য ও রুট স্টেশনগুলোর বিবরণ নিয়ে আসার সার্ভিস
 async function getTrainById(trainId: string) {
   if (!ObjectId.isValid(trainId)) {
     throw new TrainServiceError(400, "INVALID_TRAIN_ID", "Invalid train ID.");
@@ -249,7 +249,42 @@ async function getTrainById(trainId: string) {
     throw new TrainServiceError(404, "TRAIN_NOT_FOUND", "Train not found.");
   }
 
-  return train;
+  const sortedStops = [...train.routeStops].sort(
+    (a, b) => a.stopOrder - b.stopOrder
+  );
+
+  const stationIds = sortedStops.map((stop) => stop.stationId);
+  const stations =
+    stationIds.length > 0
+      ? await stationCollection
+          .find(
+            { _id: { $in: stationIds } },
+            { projection: { name: 1, code: 1, city: 1 } }
+          )
+          .toArray()
+      : [];
+
+  const stationMap = new Map(
+    stations.map((station) => [
+      String(station._id),
+      {
+        _id: station._id,
+        name: station.name,
+        code: station.code,
+        city: station.city,
+      },
+    ])
+  );
+
+  const populatedRouteStops = sortedStops.map((stop) => ({
+    ...stop,
+    station: stationMap.get(String(stop.stationId)) ?? null,
+  }));
+
+  return {
+    ...train,
+    routeStops: populatedRouteStops,
+  };
 }
 
 // নতুন ট্রেন তৈরি ও ডাটাবেজে সেভ করার সার্ভিস (operator অথবা admin)
