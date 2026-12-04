@@ -4,6 +4,10 @@ import {
   SearchForm,
   type SearchSubmitPayload,
 } from "@/components/search/SearchForm"
+import {
+  TrainResultCard,
+  type TrainRecordDto,
+} from "@/components/search/TrainResultCard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -19,14 +23,6 @@ import { ApiClientError, apiFetch } from "@/lib/api-client"
 import type { SeatClassOption } from "@/lib/search-options"
 import { AlertCircle, Loader2, RefreshCw, TrainFront } from "lucide-react"
 import { useEffect, useState } from "react"
-
-// ব্যাকএন্ড (/api/v1/trains) থেকে প্রাপ্ত প্রতিটি ট্রেনের মূল টাইপ
-interface TrainRecordDto {
-  _id: string
-  trainNumber: string
-  name: string
-  isActive: boolean
-}
 
 interface TrainFetchResult {
   requestKey: string
@@ -50,6 +46,7 @@ export function SearchPageClient({
 }: Readonly<SearchPageClientProps>) {
   const [fetchResult, setFetchResult] = useState<TrainFetchResult | null>(null)
   const [reloadNonce, setReloadNonce] = useState<number>(0)
+  const [selectedTrainId, setSelectedTrainId] = useState<string | null>(null)
 
   const hasActiveFilter = Boolean(
     initialFrom || initialTo || initialClass !== "ALL"
@@ -229,43 +226,70 @@ export function SearchPageClient({
       ) : null}
 
       {!isLoading && !errorMessage && trains !== null ? (
-        <Card className="border-emerald-200/80 bg-white shadow-sm">
-          <CardContent className="flex flex-col gap-4 py-6 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200">
-                <TrainFront aria-hidden="true" className="h-6 w-6" />
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-medium text-slate-600">
-                    {hasActiveFilter ? "Matching Trains Found" : "Total Trains"}
-                  </p>
-                  <Badge
-                    variant="secondary"
-                    className="bg-emerald-50 text-emerald-800"
-                  >
-                    {!hasActiveFilter
-                      ? "All Trains"
-                      : initialClass === "ALL"
-                        ? "All Classes"
-                        : initialClass}
-                  </Badge>
+        <div className="space-y-4">
+          <Card className="border-emerald-200/80 bg-white shadow-sm">
+            <CardContent className="flex flex-col gap-4 py-6 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-4">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200">
+                  <TrainFront aria-hidden="true" className="h-6 w-6" />
                 </div>
-                <p className="mt-1 text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
-                  {trains.length}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  {hasActiveFilter
-                    ? `${routeSummary}${initialDate ? ` • ${initialDate}` : ""}`
-                    : "Showing total count of all trains (enter stations above to filter)."}
-                  {hasActiveFilter && trains.length === 0
-                    ? " — No active trains found for this filter."
-                    : ""}
-                </p>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-medium text-slate-600">
+                      {hasActiveFilter ? "Matching Trains Found" : "Total Trains"}
+                    </p>
+                    <Badge
+                      variant="secondary"
+                      className="bg-emerald-50 text-emerald-800"
+                    >
+                      {!hasActiveFilter
+                        ? "All Trains"
+                        : initialClass === "ALL"
+                          ? "All Classes"
+                          : initialClass}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
+                    {trains.length}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {hasActiveFilter
+                      ? `${routeSummary}${initialDate ? ` • ${initialDate}` : ""}`
+                      : "Showing total count of all trains (enter stations above to filter)."}
+                    {hasActiveFilter && trains.length === 0
+                      ? " — No active trains found for this filter."
+                      : ""}
+                  </p>
+                </div>
               </div>
+            </CardContent>
+          </Card>
+
+          {trains.length > 0 ? (
+            <div className="grid gap-3">
+              {trains.map((train) => (
+                <TrainResultCard
+                  key={train._id}
+                  train={train}
+                  isSelected={selectedTrainId === train._id}
+                  onSelect={(trainId) =>
+                    setSelectedTrainId((prev) =>
+                      prev === trainId ? null : trainId
+                    )
+                  }
+                  onDetailsClick={(selectedTrain) => {
+                    toast.add({
+                      title: `${selectedTrain.name} (#${selectedTrain.trainNumber})`,
+                      description:
+                        "Train details view will be connected in the next step.",
+                      type: "info",
+                    })
+                  }}
+                />
+              ))}
             </div>
-          </CardContent>
-        </Card>
+          ) : null}
+        </div>
       ) : null}
     </div>
   )
