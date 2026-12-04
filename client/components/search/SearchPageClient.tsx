@@ -17,13 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { ApiClientError, apiFetch } from "@/lib/api-client"
 import type { SeatClassOption } from "@/lib/search-options"
-import {
-  AlertCircle,
-  Loader2,
-  RefreshCw,
-  Search,
-  TrainFront,
-} from "lucide-react"
+import { AlertCircle, Loader2, RefreshCw, TrainFront } from "lucide-react"
 import { useEffect, useState } from "react"
 
 // ব্যাকএন্ড (/api/v1/trains) থেকে প্রাপ্ত প্রতিটি ট্রেনের মূল টাইপ
@@ -45,45 +39,51 @@ export interface SearchPageClientProps {
   initialTo: string
   initialDate?: string
   initialClass: SeatClassOption
-  hasInitialSearch: boolean
 }
 
-// সার্চ পেজের ক্লায়েন্ট র‍্যাপার: সার্চ বাটনে ক্লিক হলে সার্চ ফিল্টার অনুযায়ী ট্রেন লোড করে মোট সংখ্যা দেখায়
+// সার্চ পেজের ক্লায়েন্ট র‍্যাপার: সার্চ বক্স খালি থাকলে সব ট্রেন এবং ফিল্টার দিলে ম্যাচিং ট্রেনের মোট সংখ্যা দেখায়
 export function SearchPageClient({
   initialFrom,
   initialTo,
   initialDate,
   initialClass,
-  hasInitialSearch,
 }: Readonly<SearchPageClientProps>) {
   const [fetchResult, setFetchResult] = useState<TrainFetchResult | null>(null)
   const [reloadNonce, setReloadNonce] = useState<number>(0)
 
-  const currentSearchKey = hasInitialSearch
-    ? JSON.stringify([initialFrom, initialTo, initialDate ?? "", initialClass])
-    : ""
-  const activeRequestKey = currentSearchKey
-    ? `${currentSearchKey}::${reloadNonce}`
-    : ""
+  const hasActiveFilter = Boolean(
+    initialFrom || initialTo || initialClass !== "ALL"
+  )
 
-  // হোমপেজ বা সার্চ পেজ থেকে Search Trains সাবমিট করা হলে নির্বাচিত ফিল্টার দিয়ে সার্ভার থেকে ট্রেন লোড করা হচ্ছে
+  const currentSearchKey = JSON.stringify([
+    initialFrom,
+    initialTo,
+    hasActiveFilter ? (initialDate ?? "") : "",
+    initialClass,
+  ])
+  const activeRequestKey = `${currentSearchKey}::${reloadNonce}`
+
+  // সার্চ ফিল্টার থাকলে ফিল্টার অনুযায়ী, আর সার্চ বক্স খালি থাকলে সব ট্রেন সার্ভার থেকে লোড করা হচ্ছে
   useEffect(() => {
-    if (!activeRequestKey) {
-      return
-    }
-
     let isMounted = true
 
-    const query = new URLSearchParams({
-      from: initialFrom,
-      to: initialTo,
-      class: initialClass,
-    })
-    if (initialDate) {
-      query.set("date", initialDate)
+    let endpoint = "/trains"
+    if (hasActiveFilter) {
+      const query = new URLSearchParams()
+      if (initialFrom) {
+        query.set("from", initialFrom)
+      }
+      if (initialTo) {
+        query.set("to", initialTo)
+      }
+      if (initialDate) {
+        query.set("date", initialDate)
+      }
+      query.set("class", initialClass)
+      endpoint = `/trains?${query.toString()}`
     }
 
-    apiFetch<TrainRecordDto[]>(`/trains?${query.toString()}`)
+    apiFetch<TrainRecordDto[]>(endpoint)
       .then((data) => {
         if (isMounted) {
           setFetchResult({
@@ -118,28 +118,47 @@ export function SearchPageClient({
     return () => {
       isMounted = false
     }
-  }, [activeRequestKey, initialFrom, initialTo, initialDate, initialClass])
+  }, [
+    activeRequestKey,
+    hasActiveFilter,
+    initialFrom,
+    initialTo,
+    initialDate,
+    initialClass,
+  ])
 
   // বর্তমান রিকোয়েস্ট কী-এর সাথে মিল রেখে লোডিং, এরর ও ট্রেন লিস্ট ডিরাইভ করা হচ্ছে
-  const isCurrentResultReady =
-    Boolean(activeRequestKey) && fetchResult?.requestKey === activeRequestKey
-  const isLoading = Boolean(activeRequestKey) && !isCurrentResultReady
+  const isCurrentResultReady = fetchResult?.requestKey === activeRequestKey
+  const isLoading = !isCurrentResultReady
   const errorMessage = isCurrentResultReady ? fetchResult.error : null
   const trains = isCurrentResultReady ? fetchResult.trains : null
 
   // একই সার্চ ইনপুটে আবার Search Trains ক্লিক করলে ডেটা পুনরায় লোড করার হ্যান্ডলার
   function handleSearchSubmit(payload: SearchSubmitPayload): void {
+    const nextHasFilter = Boolean(
+      payload.from || payload.to || payload.seatClass !== "ALL"
+    )
     const submittedKey = JSON.stringify([
       payload.from,
       payload.to,
-      payload.date,
+      nextHasFilter ? payload.date : "",
       payload.seatClass,
     ])
 
-    if (hasInitialSearch && submittedKey === currentSearchKey) {
+    if (submittedKey === currentSearchKey) {
       setReloadNonce((prev) => prev + 1)
     }
   }
+
+  // সার্চ রুট বা ফিল্টারের বিবরণ দেখানোর টেক্সট তৈরি করা হচ্ছে
+  const routeSummary =
+    initialFrom && initialTo
+      ? `Route: ${initialFrom} → ${initialTo}`
+      : initialFrom
+        ? `From: ${initialFrom}`
+        : initialTo
+          ? `To: ${initialTo}`
+          : "All routes"
 
   return (
     <div className="space-y-6">
@@ -157,24 +176,7 @@ export function SearchPageClient({
         onSearchSubmit={handleSearchSubmit}
       />
 
-      {!hasInitialSearch ? (
-        <Card className="border-dashed border-slate-300 bg-white/80">
-          <CardContent className="flex flex-col items-center justify-center py-10 text-center">
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
-              <Search aria-hidden="true" className="h-5 w-5" />
-            </div>
-            <p className="text-sm font-semibold text-slate-900">
-              Enter your origin and destination to load trains
-            </p>
-            <p className="mt-1 max-w-md text-xs text-slate-500">
-              Click the Search Trains button above to fetch train data and view
-              the total count.
-            </p>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {hasInitialSearch && isLoading ? (
+      {isLoading ? (
         <Card className="border-slate-200 bg-white">
           <CardHeader className="flex flex-row items-center gap-3 pb-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
@@ -182,10 +184,12 @@ export function SearchPageClient({
             </div>
             <div className="space-y-1">
               <CardTitle className="text-base text-slate-900">
-                Searching trains...
+                {hasActiveFilter ? "Searching trains..." : "Loading all trains..."}
               </CardTitle>
               <CardDescription className="text-xs text-slate-500">
-                Loading trains matching {initialFrom} → {initialTo}.
+                {hasActiveFilter
+                  ? `Loading trains for ${routeSummary}.`
+                  : "Fetching all trains from the server."}
               </CardDescription>
             </div>
           </CardHeader>
@@ -195,7 +199,7 @@ export function SearchPageClient({
         </Card>
       ) : null}
 
-      {hasInitialSearch && !isLoading && errorMessage ? (
+      {!isLoading && errorMessage ? (
         <Card className="border-red-200 bg-red-50/70">
           <CardContent className="flex flex-col gap-4 py-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
@@ -224,7 +228,7 @@ export function SearchPageClient({
         </Card>
       ) : null}
 
-      {hasInitialSearch && !isLoading && !errorMessage && trains !== null ? (
+      {!isLoading && !errorMessage && trains !== null ? (
         <Card className="border-emerald-200/80 bg-white shadow-sm">
           <CardContent className="flex flex-col gap-4 py-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4">
@@ -234,22 +238,27 @@ export function SearchPageClient({
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-sm font-medium text-slate-600">
-                    Matching Trains Found
+                    {hasActiveFilter ? "Matching Trains Found" : "Total Trains"}
                   </p>
                   <Badge
                     variant="secondary"
                     className="bg-emerald-50 text-emerald-800"
                   >
-                    {initialClass === "ALL" ? "All Classes" : initialClass}
+                    {!hasActiveFilter
+                      ? "All Trains"
+                      : initialClass === "ALL"
+                        ? "All Classes"
+                        : initialClass}
                   </Badge>
                 </div>
                 <p className="mt-1 text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
                   {trains.length}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Route: {initialFrom} → {initialTo}
-                  {initialDate ? ` • ${initialDate}` : ""}
-                  {trains.length === 0
+                  {hasActiveFilter
+                    ? `${routeSummary}${initialDate ? ` • ${initialDate}` : ""}`
+                    : "Showing total count of all trains (enter stations above to filter)."}
+                  {hasActiveFilter && trains.length === 0
                     ? " — No active trains found for this filter."
                     : ""}
                 </p>

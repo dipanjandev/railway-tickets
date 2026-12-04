@@ -48,7 +48,6 @@ export default async function SearchPage({
   const date =
     rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : undefined
   const seatClass = resolveSeatClass(getQueryParam(resolvedParams, "class"))
-  const hasInitialSearch = Boolean(from && to)
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
@@ -57,7 +56,6 @@ export default async function SearchPage({
         initialTo={to}
         initialDate={date}
         initialClass={seatClass}
-        hasInitialSearch={hasInitialSearch}
       />
     </main>
   )

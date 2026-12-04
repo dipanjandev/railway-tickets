@@ -85,19 +85,18 @@ export function SearchForm({
     }
   }
 
-  // ফর্ম সাবমিট করলে ইউজারের লেখা যেকোনো স্থানের নাম যাচাই করে /search পেজে নেভিগেট করা হচ্ছে
+  // ফর্ম সাবমিট করলে ইনপুট যাচাই করে /search পেজে নেভিগেট করা হচ্ছে (সার্চ বক্স খালি থাকলে সব ট্রেন দেখাবে)
   function handleSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
 
     const trimmedFrom = fromStation.trim()
     const trimmedTo = toStation.trim()
 
-    if (!trimmedFrom || !trimmedTo) {
-      setErrorMessage("Please enter both origin and destination place names.")
-      return
-    }
-
-    if (trimmedFrom.toLowerCase() === trimmedTo.toLowerCase()) {
+    if (
+      trimmedFrom &&
+      trimmedTo &&
+      trimmedFrom.toLowerCase() === trimmedTo.toLowerCase()
+    ) {
       setErrorMessage(
         "Origin and destination cannot be the same. Enter a different place."
       )
@@ -111,12 +110,15 @@ export function SearchForm({
 
     setErrorMessage(null)
 
-    const query = new URLSearchParams({
-      from: trimmedFrom,
-      to: trimmedTo,
-      date: journeyDate,
-      class: seatClass,
-    })
+    const query = new URLSearchParams()
+    if (trimmedFrom) {
+      query.set("from", trimmedFrom)
+    }
+    if (trimmedTo) {
+      query.set("to", trimmedTo)
+    }
+    query.set("date", journeyDate)
+    query.set("class", seatClass)
 
     onSearchSubmit?.({
       from: trimmedFrom,

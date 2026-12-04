@@ -32,8 +32,8 @@ const NAV_LINKS: readonly NavLinkItem[] = [
   },
   {
     label: "Train Info",
-    href: "/search",
-    matchPrefixes: ["/search", "/trains"],
+    href: "/traininfo",
+    matchPrefixes: ["/traininfo", "/search", "/trains"],
   },
   {
     label: "My Tickets",
