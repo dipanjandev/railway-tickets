@@ -81,6 +81,12 @@ export const OPERATOR_ROLE_NAV: readonly DashboardNavItem[] = [
     icon: CalendarClock,
   },
   {
+    label: "Trains & Coaches",
+    href: "/dashboard/operator/trains",
+    tooltip: "Add, Manage & Delete Trains",
+    icon: TrainFront,
+  },
+  {
     label: "Seat Manifest",
     href: "/dashboard/operator/manifest",
     tooltip: "Passenger & Coach Manifest",
@@ -101,12 +107,6 @@ export const ADMIN_ROLE_NAV: readonly DashboardNavItem[] = [
     href: "/dashboard/admin/stations",
     tooltip: "Manage Stations",
     icon: MapPin,
-  },
-  {
-    label: "Trains & Coaches",
-    href: "/dashboard/admin/trains",
-    tooltip: "Manage Trains, Coaches & Fares",
-    icon: TrainFront,
   },
   {
     label: "Daily Schedules",
