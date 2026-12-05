@@ -8,7 +8,7 @@ const app: Express = express();
 // Next.js ক্লায়েন্ট থেকে API রিকোয়েস্ট ও JSON বডি গ্রহণ করার জন্য CORS ও express.json() চালু করা হলো
 app.use(
   cors({
-    origin: process.env.CLIENT_URL ?? "http://localhost:3000",
+    origin: process.env.CLIENT_URL,
     credentials: true,
   })
 );
