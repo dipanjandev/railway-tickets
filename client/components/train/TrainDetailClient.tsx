@@ -20,6 +20,13 @@ import { toast } from "@/components/ui/toast"
 import { ApiClientError, apiFetch } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
 import {
+  CLASS_DISPLAY_META,
+  type CreateBookingPayload,
+  SEAT_TYPE_DISPLAY_META,
+  type SavedBookingResponseDto,
+  type SeatType,
+} from "@/types/booking"
+import {
   AlertCircle,
   Armchair,
   ArrowLeft,
@@ -44,9 +51,8 @@ import {
   Users,
 } from "lucide-react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react"
-
-export type SeatType = "WINDOW" | "AISLE" | "BERTH"
 
 export interface StationSummaryDto {
   _id: string
@@ -107,64 +113,6 @@ export interface TrainDetailClientProps {
   }
 }
 
-export interface CreateBookingPayload {
-  trainId: string
-  journeyDate: string
-  fromStationId: string
-  toStationId: string
-  passengers: Array<{
-    name: string
-    coachName: string
-    seatNumber: string
-  }>
-}
-
-export interface SavedBookingResponseDto {
-  bookingId: string
-  status: "LOCKED" | "CONFIRMED" | "CANCELLED"
-  paymentStatus: "UNPAID" | "PAID" | "FAILED" | "CANCELLED" | "REFUNDED"
-  lockExpiresAt: string | null
-  expiresInSeconds: number
-  trainId: string
-  trainNumber: string
-  trainName: string
-  journeyDate: string
-  fromStation: {
-    id: string
-    name: string
-    code: string
-    city: string
-  }
-  toStation: {
-    id: string
-    name: string
-    code: string
-    city: string
-  }
-  fromOrder: number
-  toOrder: number
-  coachName: string
-  classType: TrainClassType
-  seatNumbers: string[]
-  seatCount: number
-  passengers: Array<{
-    name: string
-    coachName: string
-    classType: TrainClassType
-    seatNumber: string
-    seatType: SeatType
-    baseFare: number
-  }>
-  fareBreakdown: {
-    baseFarePerSeat: number
-    serviceCharge: number
-    vat: number
-    totalFare: number
-  }
-  createdAt: string
-  updatedAt: string
-}
-
 export interface SelectedSeatInfo {
   coachName: string
   classType: TrainClassType
@@ -187,42 +135,8 @@ const CLASS_ORDER: readonly TrainClassType[] = [
   "AC_B",
 ]
 
-const CLASS_META: Record<
-  TrainClassType,
-  { label: string; description: string; badgeClass: string }
-> = {
-  SHOVON_CHAIR: {
-    label: "Shovon Chair",
-    description: "Standard Non-AC Chair Coach",
-    badgeClass: "bg-slate-100 text-slate-800",
-  },
-  SNIGDHA: {
-    label: "Snigdha",
-    description: "AC Chair Coach",
-    badgeClass: "bg-sky-50 text-sky-800 border border-sky-200",
-  },
-  AC_B: {
-    label: "AC Berth",
-    description: "AC Sleeper Berth Coach",
-    badgeClass: "bg-emerald-50 text-emerald-800 border border-emerald-200",
-  },
-}
-
-const SEAT_TYPE_META: Record<SeatType, { label: string; badgeClass: string }> =
-  {
-    WINDOW: {
-      label: "Window",
-      badgeClass: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    },
-    AISLE: {
-      label: "Aisle",
-      badgeClass: "border-slate-200 bg-white text-slate-700",
-    },
-    BERTH: {
-      label: "Berth",
-      badgeClass: "border-amber-200 bg-amber-50 text-amber-800",
-    },
-  }
+const CLASS_META = CLASS_DISPLAY_META
+const SEAT_TYPE_META = SEAT_TYPE_DISPLAY_META
 
 // মিনিট অফসেটকে পাঠযোগ্য সময় ফরম্যাটে (যেমন 2h 36m) রূপান্তর করা হচ্ছে
 function formatOffsetMinutes(minutes: number | null): string {
@@ -324,6 +238,7 @@ export function TrainDetailClient({
   returnTo,
   searchContext,
 }: Readonly<TrainDetailClientProps>) {
+  const router = useRouter()
   const [fetchState, setFetchState] = useState<TrainDetailFetchState | null>(
     null
   )
@@ -750,10 +665,11 @@ export function TrainDetailClient({
 
       setSavedBooking(createdBooking)
       toast.add({
-        title: "Booking Saved (Unpaid)",
+        title: "Booking Saved — Redirecting to Payment",
         description: `Booking ID: ${createdBooking.bookingId} • Total ৳${createdBooking.fareBreakdown.totalFare}`,
         type: "success",
       })
+      router.push(`/payment/${encodeURIComponent(createdBooking.bookingId)}`)
     } catch (error: unknown) {
       const message =
         error instanceof ApiClientError
