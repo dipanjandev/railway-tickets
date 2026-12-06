@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import { ObjectId } from "mongodb";
+import { withMongoTransaction } from "../../config/db.ts";
 import { bookingCollection } from "../booking/booking.model.ts";
+import { paymentCollection } from "./payment.model.ts";
 import paymentControler from "./payment.controler.ts";
 import SSLCommerzPayment, {
   type SslCommerzInitPayload,
@@ -141,6 +143,7 @@ paymentRouter.post("/init", async (req: Request, res: Response) => {
     ship_state: booking.toStation.city || "Dhaka",
     ship_postcode: 1000,
     ship_country: "Bangladesh",
+    value_a: bookingId, // /success-এ bookingId চেনার জন্য পাঠানো হলো
   };
 
   try {
@@ -151,7 +154,7 @@ paymentRouter.post("/init", async (req: Request, res: Response) => {
     console.log("Redirecting to: ", gatewayPageURL);
 
     res.send({
-      success: false,
+      success: true,
       url: gatewayPageURL,
     });
   } catch (error: unknown) {
@@ -192,7 +195,69 @@ paymentRouter.post("/success", async (req, res) => {
       return res.redirect(`${clientHost}/payment/fail?reason=invalid_payment`);
     }
 
-    // ৪. ক্লায়েন্ট সাইডে দেখানো ও রিসিট/ভেরিফিকেশনের জন্য tran_id, val_id ও amount পাঠানো হলো
+    const bookingId =
+      typeof validationRes.value_a === "string" ? validationRes.value_a : "";
+    if (!bookingId || !ObjectId.isValid(bookingId)) {
+      return res.redirect(`${clientHost}/payment/fail?reason=missing_booking`);
+    }
+
+    // ৪. ট্রানজ্যাকশনের ভেতর বুকিং কনফার্ম ও পেমেন্ট রেকর্ড সেভ করা হচ্ছে
+    await withMongoTransaction(async (session) => {
+      const booking = await bookingCollection.findOne(
+        { _id: new ObjectId(bookingId) },
+        { session },
+      );
+
+      if (!booking) {
+        throw new Error("Booking not found");
+      }
+
+      // গেটওয়ে অ্যামাউন্ট বুকিংয়ের মোট ভাড়ার কম হলে কনফার্ম করা যাবে না
+      if (Number(validationRes.amount) < booking.fareBreakdown.totalFare) {
+        throw new Error("Amount mismatch");
+      }
+
+      const now = new Date();
+      await bookingCollection.updateOne(
+        { _id: booking._id },
+        {
+          $set: {
+            status: "CONFIRMED",
+            paymentStatus: "PAID",
+            updatedAt: now,
+          },
+        },
+        { session },
+      );
+
+      await paymentCollection.updateOne(
+        { providerTransactionId: String(validationRes.tran_id) },
+        {
+          $set: {
+            bookingId: booking._id,
+            userId: booking.userId,
+            provider: "SSLCOMMERZ",
+            providerTransactionId: String(validationRes.tran_id),
+            providerValidationId: String(validationRes.val_id ?? val_id),
+            status: "PAID",
+            amount: Number(validationRes.amount),
+            currency: "BDT",
+            bankTransactionId: validationRes.bank_tran_id
+              ? String(validationRes.bank_tran_id)
+              : undefined,
+            cardType: validationRes.card_type
+              ? String(validationRes.card_type)
+              : undefined,
+            paidAt: now,
+            updatedAt: now,
+          },
+          $setOnInsert: { createdAt: now },
+        },
+        { upsert: true, session },
+      );
+    });
+
+    // ৫. ক্লায়েন্ট সাইডে দেখানো ও রিসিট/ভেরিফিকেশনের জন্য tran_id, val_id ও amount পাঠানো হলো
     const params = new URLSearchParams({
       tran_id: String(validationRes.tran_id),
       val_id: String(validationRes.val_id ?? val_id),
