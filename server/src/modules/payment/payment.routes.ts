@@ -45,6 +45,15 @@ export const paymentRouter = Router();
 
 paymentRouter.get("/", paymentControler.getAllPayments);
 
+const getSSLCz = () => {
+  const sslcz = new SSLCommerzPayment(
+    process.env.SSL_COMMERZ_ID,
+    process.env.SSL_COMMERZ_PASS,
+    process.env.SSL_COMMERZ_IS_LIVE === "true",
+  );
+  return sslcz;
+};
+
 // ক্লায়েন্ট সাইড থেকে POST বডিতে আসা bookingId দিয়ে ডেটাবেস থেকে বুকিং বের করে মোট ভাড়া ও ইউনিক tran_id তৈরি করে SSLCommerz সেশন শুরু করা হচ্ছে
 paymentRouter.post("/init", async (req: Request, res: Response) => {
   const { bookingId } = req.body as Partial<PaymentInitRequestBody>;
@@ -86,55 +95,57 @@ paymentRouter.post("/init", async (req: Request, res: Response) => {
   }
 
   // সার্ভার-সংরক্ষিত fareBreakdown থেকেই আসল total_amount নেওয়া হচ্ছে (Zero Client Trust)
-  const totalAmount = booking.fareBreakdown.totalFare;
+  const totalAmount = Math.round(booking.fareBreakdown.totalFare);
   // প্রতিটি API কলের জন্য ডায়নামিক ও ইউনিক ট্রানজেকশন আইডি তৈরি করা হচ্ছে
   const tranId = `BDT-${bookingId.slice(-6)}-${randomUUID().slice(0, 8)}`;
 
-  console.log("POST /api/v1/payments/init:", {
-    bookingId,
-    tranId,
-    totalAmount,
-  });
+  // বুকিং ও রিকোয়েস্ট বডি থেকে প্রয়োজনীয় কাস্টমার ও টিকিট তথ্য নেওয়া হচ্ছে
+  const customerName =
+    req.body.customerName?.trim() || booking.passengers[0]?.name || "Passenger";
+  const customerEmail =
+    req.body.customerEmail?.trim() || "passenger@railsheba.com";
+  const productName = `${booking.trainName} (${booking.trainNumber}) - ${booking.fromStation.name} to ${booking.toStation.name}`;
+
+  // console.log("POST /api/v1/payments/init:", {
+  //   bookingId,
+  //   tranId,
+  //   totalAmount,
+  // });
 
   const data: SslCommerzInitPayload = {
     total_amount: totalAmount,
     currency: "BDT",
     tran_id: tranId, // use unique tran_id for each api call
-    success_url: "http://localhost:3000/payment/success",
-    fail_url: "http://localhost:3000/payment/fail",
-    cancel_url: "http://localhost:3000/payment/cancel",
+    success_url: `${process.env.SERVER_HOST_URL}/api/v1/payments/success`,
+    fail_url: `${process.env.SERVER_HOST_URL}/api/v1/payments/fail`,
+    cancel_url: `${process.env.SERVER_HOST_URL}/api/v1/payments/cancel`,
     ipn_url: "http://localhost:3000/ipn",
-    shipping_method: "Courier",
-    product_name: "Computer.",
-    product_category: "Electronic",
+    shipping_method: "NO",
+    product_name: productName,
+    product_category: "Railway Ticket",
     product_profile: "general",
-    cus_name: "Customer Name",
-    cus_email: "customer@example.com",
-    cus_add1: "Dhaka",
-    cus_add2: "Dhaka",
-    cus_city: "Dhaka",
-    cus_state: "Dhaka",
+    cus_name: customerName,
+    cus_email: customerEmail,
+    cus_add1: booking.fromStation.name || "Dhaka",
+    cus_add2: booking.fromStation.city || "Dhaka",
+    cus_city: booking.fromStation.city || "Dhaka",
+    cus_state: booking.fromStation.city || "Dhaka",
     cus_postcode: "1000",
     cus_country: "Bangladesh",
-    cus_phone: "01711111111",
-    cus_fax: "01711111111",
-    ship_name: "Customer Name",
-    ship_add1: "Dhaka",
-    ship_add2: "Dhaka",
-    ship_city: "Dhaka",
-    ship_state: "Dhaka",
+    cus_phone: "",
+    cus_fax: "",
+    ship_name: customerName,
+    ship_add1: booking.toStation.name || "Dhaka",
+    ship_add2: booking.toStation.city || "Dhaka",
+    ship_city: booking.toStation.city || "Dhaka",
+    ship_state: booking.toStation.city || "Dhaka",
     ship_postcode: 1000,
     ship_country: "Bangladesh",
   };
 
-  const sslcz = new SSLCommerzPayment(
-    process.env.SSL_COMMERZ_ID,
-    process.env.SSL_COMMERZ_PASS,
-    process.env.SSL_COMMERZ_IS_LIVE === "true",
-  );
-
   try {
-    const apiResponse: SslCommerzInitResponse = await sslcz.init(data);
+    //getSSLCz কল হল এখানে।
+    const apiResponse: SslCommerzInitResponse = await getSSLCz().init(data);
     // Redirect the user to payment gateway
     const gatewayPageURL = apiResponse.GatewayPageURL;
     console.log("Redirecting to: ", gatewayPageURL);
@@ -150,4 +161,18 @@ paymentRouter.post("/init", async (req: Request, res: Response) => {
       message: "Failed to initiate SSLCommerz payment session.",
     });
   }
+});
+
+paymentRouter.post("/success", async (req, res) => {
+  // console.log("success on server body", req.body);
+
+  const { val_id } = req.body;
+  const validationData = {
+    val_id,
+  };
+
+  const validationRes = await getSSLCz().validate(validationData);
+  console.log("after validation", validationRes);
+
+  res.redirect(`${process.env.CLIENT_HOST_URL}/payment/success`);
 });

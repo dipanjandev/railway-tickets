@@ -39,6 +39,20 @@ declare module "sslcommerz-lts" {
     [key: string]: unknown;
   }
 
+  export interface SslCommerzValidatePayload {
+    val_id: string;
+  }
+
+  export interface SslCommerzValidateResponse {
+    status?: string;
+    tran_id?: string;
+    val_id?: string;
+    amount?: string;
+    store_amount?: string;
+    currency?: string;
+    [key: string]: unknown;
+  }
+
   export default class SSLCommerzPayment {
     constructor(
       storeId: string | undefined,
@@ -46,5 +60,8 @@ declare module "sslcommerz-lts" {
       isLive?: boolean,
     );
     init(data: SslCommerzInitPayload): Promise<SslCommerzInitResponse>;
+    validate(
+      data: SslCommerzValidatePayload,
+    ): Promise<SslCommerzValidateResponse>;
   }
 }
