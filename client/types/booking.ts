@@ -71,6 +71,11 @@ export interface SavedBookingResponseDto {
   updatedAt: string
 }
 
+// লগইন করা যাত্রীর বুকিং তালিকার রেসপন্স টাইপ (GET /api/v1/bookings/my-bookings)
+export interface MyBookingsResponseDto {
+  bookings: SavedBookingResponseDto[]
+}
+
 export const CLASS_DISPLAY_META: Record<
   TrainClassType,
   { label: string; description: string; badgeClass: string }
