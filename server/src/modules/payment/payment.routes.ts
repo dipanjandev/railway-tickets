@@ -164,15 +164,44 @@ paymentRouter.post("/init", async (req: Request, res: Response) => {
 });
 
 paymentRouter.post("/success", async (req, res) => {
-  // console.log("success on server body", req.body);
+  const clientHost = process.env.CLIENT_HOST_URL;
 
-  const { val_id } = req.body;
-  const validationData = {
-    val_id,
-  };
+  try {
+    const { val_id } = req.body as { val_id?: string };
 
-  const validationRes = await getSSLCz().validate(validationData);
-  console.log("after validation", validationRes);
+    // ১. val_id না থাকলে গেটওয়ে ভ্যালিডেশন সম্ভব নয়, তাই সরাসরি fail-এ রিডাইরেক্ট
+    if (!val_id || typeof val_id !== "string") {
+      return res.redirect(`${clientHost}/payment/fail?reason=missing_val_id`);
+    }
 
-  res.redirect(`${process.env.CLIENT_HOST_URL}/payment/success`);
+    const validationData = {
+      val_id,
+    };
+
+    const validationRes = await getSSLCz().validate(validationData);
+
+    // ২. SSLCommerz সার্ভার থেকে স্ট্যাটাস VALID বা VALIDATED না এলে পেমেন্ট গ্রহণযোগ্য নয়
+    const isStatusValid =
+      validationRes.status === "VALID" || validationRes.status === "VALIDATED";
+
+    // ৩. tran_id ও amount গেটওয়ে রেসপন্সে অবশ্যই থাকতে হবে (ভবিষ্যতে DB মিলিয়ে নেওয়ার জন্য)
+    const hasTransactionDetails =
+      Boolean(validationRes.tran_id) && Number(validationRes.amount) > 0;
+
+    if (!isStatusValid || !hasTransactionDetails) {
+      return res.redirect(`${clientHost}/payment/fail?reason=invalid_payment`);
+    }
+
+    // ৪. ক্লায়েন্ট সাইডে দেখানো ও রিসিট/ভেরিফিকেশনের জন্য tran_id, val_id ও amount পাঠানো হলো
+    const params = new URLSearchParams({
+      tran_id: String(validationRes.tran_id),
+      val_id: String(validationRes.val_id ?? val_id),
+      amount: String(validationRes.amount),
+    });
+
+    return res.redirect(`${clientHost}/payment/success?${params.toString()}`);
+  } catch (error) {
+    console.error("Payment validation error:", error);
+    return res.redirect(`${clientHost}/payment/fail?reason=validation_error`);
+  }
 });
