@@ -12,7 +12,7 @@ import {
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
-import { ApiClientError, apiFetch } from "@/lib/api-client"
+import { ApiClientError, API_BASE_URL, apiFetch } from "@/lib/api-client"
 import { cn } from "@/lib/utils"
 import {
   CLASS_DISPLAY_META,
@@ -27,6 +27,7 @@ import {
   Calendar,
   Clock,
   CreditCard,
+  Loader2,
   Lock,
   RefreshCw,
   ShieldCheck,
@@ -53,6 +54,12 @@ interface BookingFetchState {
   errorCode: string | null
 }
 
+interface PaymentInitResponse {
+  success?: boolean
+  url?: string
+  message?: string
+}
+
 function formatCountdown(totalSeconds: number): string {
   const safeSeconds = Math.max(0, totalSeconds)
   const mins = Math.floor(safeSeconds / 60)
@@ -73,9 +80,7 @@ export function PaymentReviewClient({
     expiresAtIso: string
     seconds: number
   } | null>(null)
-  const [paymentReadyMessage, setPaymentReadyMessage] = useState<string | null>(
-    null
-  )
+  const [isInitiatingPayment, setIsInitiatingPayment] = useState<boolean>(false)
 
   useEffect(() => {
     let isMounted = true
@@ -180,8 +185,9 @@ export function PaymentReviewClient({
     ? booking.passengers.reduce((sum, passenger) => sum + passenger.baseFare, 0)
     : 0
 
-  function handlePayNowClick(): void {
-    if (!booking) {
+  // Pay Now ক্লিক করলে ব্যাকএন্ডের /payments/init কল করে SSLCommerz পেমেন্ট গেটওয়েতে পাঠানো হচ্ছে
+  async function handlePayNowClick(): Promise<void> {
+    if (!booking || isInitiatingPayment) {
       return
     }
 
@@ -204,13 +210,45 @@ export function PaymentReviewClient({
       return
     }
 
-    const infoText = `Booking ${booking.bookingId} (৳${booking.fareBreakdown.totalFare}) is reviewed and ready for SSLCommerz payment initiation.`
-    setPaymentReadyMessage(infoText)
-    toast.add({
-      title: "Ready for Payment Gateway",
-      description: infoText,
-      type: "info",
-    })
+    setIsInitiatingPayment(true)
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/payments/init`, {
+        method: "GET",
+        credentials: "include",
+      })
+
+      const data = (await response
+        .json()
+        .catch(() => null)) as PaymentInitResponse | null
+
+      if (!response.ok || !data?.url) {
+        throw new Error(
+          data?.message ??
+            `Payment gateway URL was not returned (status ${response.status}).`
+        )
+      }
+
+      toast.add({
+        title: "Redirecting to Payment Gateway",
+        description: "Opening SSLCommerz checkout page...",
+        type: "info",
+      })
+
+      window.location.assign(data.url)
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Failed to initiate payment. Please try again."
+
+      toast.add({
+        title: "Payment Initiation Failed",
+        description: message,
+        type: "error",
+      })
+      setIsInitiatingPayment(false)
+    }
   }
 
   return (
@@ -609,22 +647,27 @@ export function PaymentReviewClient({
                 <Button
                   type="button"
                   size="lg"
-                  disabled={!isPayable}
-                  onClick={handlePayNowClick}
+                  disabled={!isPayable || isInitiatingPayment}
+                  onClick={() => {
+                    void handlePayNowClick()
+                  }}
                   className="w-full cursor-pointer bg-emerald-600 font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <CreditCard aria-hidden="true" className="mr-2 h-4 w-4" />
-                  Pay Now (৳{booking.fareBreakdown.totalFare})
+                  {isInitiatingPayment ? (
+                    <>
+                      <Loader2
+                        aria-hidden="true"
+                        className="mr-2 h-4 w-4 animate-spin"
+                      />
+                      Initiating Payment...
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard aria-hidden="true" className="mr-2 h-4 w-4" />
+                      Pay Now (৳{booking.fareBreakdown.totalFare})
+                    </>
+                  )}
                 </Button>
-
-                {paymentReadyMessage ? (
-                  <div
-                    role="status"
-                    className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900"
-                  >
-                    {paymentReadyMessage}
-                  </div>
-                ) : null}
 
                 <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-[11px] text-slate-500">
                   <Lock
