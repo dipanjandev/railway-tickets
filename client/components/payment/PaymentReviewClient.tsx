@@ -60,6 +60,30 @@ interface PaymentInitResponse {
   message?: string
 }
 
+// Pay Now ক্লিক করলে POST /api/v1/payments/init এন্ডপয়েন্টে পাঠানো বুকিং ডাটার টাইপ
+interface PaymentInitRequestPayload {
+  bookingId: string
+  userId: string
+  customerName: string
+  customerEmail: string
+  trainId: string
+  trainNumber: string
+  trainName: string
+  journeyDate: string
+  fromStation: SavedBookingResponseDto["fromStation"]
+  toStation: SavedBookingResponseDto["toStation"]
+  coachName: string
+  classType: SavedBookingResponseDto["classType"]
+  seatNumbers: string[]
+  seatCount: number
+  passengers: Array<{
+    name: string
+    coachName: string
+    seatNumber: string
+    seatType: SavedBookingResponseDto["passengers"][number]["seatType"]
+  }>
+}
+
 function formatCountdown(totalSeconds: number): string {
   const safeSeconds = Math.max(0, totalSeconds)
   const mins = Math.floor(safeSeconds / 60)
@@ -185,7 +209,7 @@ export function PaymentReviewClient({
     ? booking.passengers.reduce((sum, passenger) => sum + passenger.baseFare, 0)
     : 0
 
-  // Pay Now ক্লিক করলে ব্যাকএন্ডের /payments/init কল করে SSLCommerz পেমেন্ট গেটওয়েতে পাঠানো হচ্ছে
+  // Pay Now ক্লিক করলে বুকিংয়ের তথ্যসহ POST /payments/init কল করে SSLCommerz পেমেন্ট গেটওয়েতে পাঠানো হচ্ছে
   async function handlePayNowClick(): Promise<void> {
     if (!booking || isInitiatingPayment) {
       return
@@ -213,9 +237,36 @@ export function PaymentReviewClient({
     setIsInitiatingPayment(true)
 
     try {
+      const paymentInitPayload: PaymentInitRequestPayload = {
+        bookingId: booking.bookingId,
+        userId: currentUserId,
+        customerName: currentUserName,
+        customerEmail: currentUserEmail,
+        trainId: booking.trainId,
+        trainNumber: booking.trainNumber,
+        trainName: booking.trainName,
+        journeyDate: booking.journeyDate,
+        fromStation: booking.fromStation,
+        toStation: booking.toStation,
+        coachName: booking.coachName,
+        classType: booking.classType,
+        seatNumbers: booking.seatNumbers,
+        seatCount: booking.seatCount,
+        passengers: booking.passengers.map((passenger) => ({
+          name: passenger.name,
+          coachName: passenger.coachName,
+          seatNumber: passenger.seatNumber,
+          seatType: passenger.seatType,
+        })),
+      }
+
       const response = await fetch(`${API_BASE_URL}/payments/init`, {
-        method: "GET",
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
         credentials: "include",
+        body: JSON.stringify(paymentInitPayload),
       })
 
       const data = (await response
