@@ -41,6 +41,12 @@ export const USER_ROLE_NAV: readonly DashboardNavItem[] = [
     icon: LayoutDashboard,
   },
   {
+    label: "My Bookings",
+    href: "/dashboard/user/bookings",
+    tooltip: "View Your Bookings",
+    icon: ClipboardList,
+  },
+  {
     label: "My E-Tickets",
     href: "/dashboard/user/tickets",
     tooltip: "PNR & QR Boarding Passes",

@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils"
 import {
   Ban,
   CheckCircle2,
+  ClipboardList,
   LayoutDashboard,
   RotateCcw,
   TrainFront,
@@ -36,7 +37,7 @@ const STATUS_CONFIG: Record<PaymentResultStatus, StatusVariantConfig> = {
     badgeLabel: "Payment Confirmed",
     title: "Payment Successful",
     description:
-      "Thank you! Your ticket payment has been received. You can view your booking details from your dashboard.",
+      "Thank you! Your ticket payment has been received. Click below to view your bookings in your dashboard.",
     iconWrapperClass: "bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200",
     badgeClass: "border-emerald-200 bg-emerald-50 text-emerald-700",
     cardBorderClass: "border-emerald-200/80",
@@ -168,14 +169,14 @@ export function PaymentStatusView({
             {status === "success" ? (
               <>
                 <Link
-                  href="/dashboard"
+                  href="/dashboard/user/bookings"
                   className={cn(
                     buttonVariants({ size: "lg" }),
                     config.primaryButtonClass
                   )}
                 >
-                  <LayoutDashboard aria-hidden="true" className="mr-2 h-4 w-4" />
-                  Go to Dashboard
+                  <ClipboardList aria-hidden="true" className="mr-2 h-4 w-4" />
+                  View My Bookings
                 </Link>
                 <Link
                   href="/traininfo"
