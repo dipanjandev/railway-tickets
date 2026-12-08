@@ -143,6 +143,7 @@ function matchesBookingSearch(
     return true
   }
 
+  // খড়ের গাদা থেকে সুই খুজার মত ব্যপার তাই এখানে haystacks ব্যবহার করা হয়েছে।
   const haystacks: string[] = [
     booking.bookingId,
     booking.pnr ?? "",
