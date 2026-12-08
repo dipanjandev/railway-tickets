@@ -24,7 +24,7 @@ const ADMIN_CAPABILITIES: readonly AdminCapabilityCard[] = [
     title: "Manage Stations",
     description:
       "Create railway stations, manage unique station codes, cities, and route distances.",
-    endpointHint: "/api/v1/admin/stations",
+    endpointHint: "",
     href: "/dashboard/admin/stations",
     icon: MapPin,
   },
@@ -32,7 +32,7 @@ const ADMIN_CAPABILITIES: readonly AdminCapabilityCard[] = [
     title: "Manage Trains & Coaches",
     description:
       "Configure train routes with StopOrder, SHOVON_CHAIR / SNIGDHA / AC_B coaches, and fareConfig.",
-    endpointHint: "/api/v1/admin/trains",
+    endpointHint: "",
     href: "/dashboard/admin/trains",
     icon: TrainFront,
   },
@@ -40,7 +40,7 @@ const ADMIN_CAPABILITIES: readonly AdminCapabilityCard[] = [
     title: "Manage Daily Schedules",
     description:
       "Publish daily trip schedules and control ACTIVE, DELAYED, or CANCELLED states.",
-    endpointHint: "/api/v1/admin/schedules",
+    endpointHint: "",
     href: "/dashboard/admin/schedules",
     icon: CalendarClock,
   },
@@ -48,7 +48,7 @@ const ADMIN_CAPABILITIES: readonly AdminCapabilityCard[] = [
     title: "User & Operator Roles",
     description:
       "Promote registered accounts between user (Passenger), operator, and admin.",
-    endpointHint: "/api/v1/users",
+    endpointHint: "",
     href: "/dashboard/admin/users",
     icon: UserCog,
   },
@@ -56,7 +56,7 @@ const ADMIN_CAPABILITIES: readonly AdminCapabilityCard[] = [
     title: "SSLCommerz Payments Audit",
     description:
       "Review initiated, paid, failed, and refunded SSLCommerz gateway records.",
-    endpointHint: "/api/v1/payments",
+    endpointHint: "",
     href: "/dashboard/admin/payments",
     icon: CreditCard,
   },

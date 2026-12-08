@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button"
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
@@ -41,7 +40,7 @@ import {
   User,
   Users,
 } from "lucide-react"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 export interface AdminUserRecord {
   id: string
@@ -114,36 +113,55 @@ export function UserRolesManager() {
   const [searchTerm, setSearchTerm] = useState<string>("")
   const [roleFilter, setRoleFilter] = useState<RoleFilterValue>("all")
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null)
+  const [reloadNonce, setReloadNonce] = useState<number>(0)
 
-  const loadUsers = useCallback(async (showToastOnError = false) => {
+  // পেজ লোড ও রিফ্রেশের সময় Express (/api/v1/users) থেকে ইউজার তালিকা লোড করা হচ্ছে
+  useEffect(() => {
+    let isMounted = true
+    const showToastOnError = reloadNonce > 0
+
+    apiFetch<AdminUserRecord[]>("/users")
+      .then((data) => {
+        if (!isMounted) {
+          return
+        }
+        setUsers(data)
+        setErrorMessage(null)
+      })
+      .catch((error: unknown) => {
+        if (!isMounted) {
+          return
+        }
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Could not connect to Express backend (/api/v1/users)."
+        setErrorMessage(message)
+        if (showToastOnError) {
+          toast.add({
+            title: "Failed to refresh users",
+            description: message,
+            type: "error",
+          })
+        }
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsLoading(false)
+        }
+      })
+
+    return () => {
+      isMounted = false
+    }
+  }, [reloadNonce])
+
+  // রিফ্রেশ বা ট্রাই এগেইন বাটনে ক্লিক করলে স্টেট রিসেট করে পুনরায় ইউজার তালিকা লোড করা হয়
+  function handleRefreshUsers(): void {
     setIsLoading(true)
     setErrorMessage(null)
-
-    try {
-      const data = await apiFetch<AdminUserRecord[]>("/users")
-      setUsers(data)
-    } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Could not connect to Express backend (/api/v1/users)."
-      setErrorMessage(message)
-      if (showToastOnError) {
-        toast.add({
-          title: "Failed to refresh users",
-          description: message,
-          type: "error",
-        })
-      }
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
-
-  // পেজ লোড হওয়ার সাথে সাথে Express (/api/v1/users) থেকে ইউজার তালিকা লোড করা হচ্ছে
-  useEffect(() => {
-    void loadUsers(false)
-  }, [loadUsers])
+    setReloadNonce((prev) => prev + 1)
+  }
 
   // সার্চ এবং রোল ফিল্টার অনুযায়ী টেবিলের রো ফিল্টার করা হচ্ছে
   const filteredUsers = useMemo(() => {
@@ -267,22 +285,15 @@ export function UserRolesManager() {
           <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
             <div>
               <CardTitle className="text-lg font-bold text-slate-900">
-                Registered Users Directory
+                Registered Users List
               </CardTitle>
-              <CardDescription className="text-sm text-slate-600">
-                View all accounts from{" "}
-                <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-800">
-                  GET /api/v1/users
-                </code>{" "}
-                and assign roles without restriction during setup.
-              </CardDescription>
             </div>
 
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => void loadUsers(true)}
+              onClick={handleRefreshUsers}
               disabled={isLoading}
               className="w-fit border-slate-200 text-slate-700 hover:bg-emerald-50 hover:text-emerald-900"
             >
@@ -370,7 +381,7 @@ export function UserRolesManager() {
               <Button
                 type="button"
                 size="sm"
-                onClick={() => void loadUsers(true)}
+                onClick={handleRefreshUsers}
                 className="mt-4 bg-emerald-800 text-white hover:bg-emerald-700"
               >
                 Try Again

@@ -12,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Ticket,
   TrainFront,
   Trash2,
   Users,
@@ -100,10 +101,11 @@ export function TrainListOverview({
   const [searchTerm, setSearchTerm] = useState("")
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
 
-  const newTrainHref =
+  const baseTrainsPath =
     portalRole === "admin"
-      ? "/dashboard/admin/trains/new"
-      : "/dashboard/operator/trains/new"
+      ? "/dashboard/admin/trains"
+      : "/dashboard/operator/trains"
+  const newTrainHref = `${baseTrainsPath}/new`
 
   // কম্পোনেন্ট মাউন্ট হলে Express (/api/v1/trains) থেকে সব ট্রেনের তালিকা লোড করা হচ্ছে
   useEffect(() => {
@@ -558,6 +560,18 @@ export function TrainListOverview({
 
                       <TableCell className="pr-6 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <Link
+                            href={`${baseTrainsPath}/${encodeURIComponent(train._id)}/tickets`}
+                            className={cn(
+                              buttonVariants({ variant: "outline", size: "sm" }),
+                              "h-8 border-emerald-200 text-emerald-800 hover:bg-emerald-50 hover:text-emerald-900"
+                            )}
+                            title="View tickets for this train"
+                          >
+                            <Ticket aria-hidden="true" className="mr-1 size-3.5" />
+                            Tickets
+                          </Link>
+
                           <Button
                             type="button"
                             variant="outline"
