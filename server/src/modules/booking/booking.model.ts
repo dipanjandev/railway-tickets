@@ -117,6 +117,11 @@ export async function ensureBookingIndexes(): Promise<void> {
         { userId: 1, createdAt: -1 },
         { name: "idx_booking_user_history" }
       ),
+      // ৬. নির্দিষ্ট ট্রেনের সব বুকিং অপারেটর/অ্যাডমিনের জন্য দ্রুত লোড করার ইনডেক্স
+      bookingCollection.createIndex(
+        { trainId: 1, createdAt: -1 },
+        { name: "idx_booking_train_history" }
+      ),
     ])
       .then(() => undefined)
       .catch((error: unknown) => {

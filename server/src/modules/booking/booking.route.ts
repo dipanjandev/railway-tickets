@@ -12,5 +12,8 @@ bookingRouter.get("/", bookingController.getMyBookings);
 bookingRouter.get("/my-bookings", bookingController.getMyBookings);
 bookingRouter.get("/my-tickets", bookingController.getMyBookings);
 
+// নির্দিষ্ট একটি ট্রেনের সব বুকিং তালিকা দেখা (শুধুমাত্র operator ও admin অনুমোদিত; /:id এর আগে রাখা জরুরি)
+bookingRouter.get("/train/:trainId", bookingController.getBookingsByTrainId);
+
 // নির্দিষ্ট একটি বুকিংয়ের তথ্য দেখা
 bookingRouter.get("/:id", bookingController.getBookingById);

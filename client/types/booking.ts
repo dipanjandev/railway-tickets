@@ -76,6 +76,42 @@ export interface MyBookingsResponseDto {
   bookings: SavedBookingResponseDto[]
 }
 
+// অপারেটর/অ্যাডমিনের ট্রেন-ভিত্তিক বুকিং তালিকার বুকিংকারীর সারসংক্ষেপ টাইপ
+export interface TrainBookingCustomerDto {
+  id: string
+  name: string
+  email: string
+  phone: string | null
+}
+
+// অপারেটর/অ্যাডমিনের ট্রেন বুকিং তালিকার প্রতিটি আইটেম
+export interface OperatorTrainBookingItemDto extends SavedBookingResponseDto {
+  pnr: string | null
+  paymentRef: string | null
+  bookedBy: TrainBookingCustomerDto | null
+}
+
+// ট্রেন-ভিত্তিক বুকিংয়ের সামারি পরিসংখ্যান
+export interface TrainBookingsSummaryDto {
+  totalBookings: number
+  confirmedCount: number
+  lockedCount: number
+  cancelledCount: number
+  totalSeatsBooked: number
+  paidRevenue: number
+}
+
+// GET /api/v1/bookings/train/:trainId এন্ডপয়েন্টের পূর্ণ রেসপন্স টাইপ
+export interface TrainBookingsResponseDto {
+  train: {
+    id: string
+    trainNumber: string
+    name: string
+  }
+  summary: TrainBookingsSummaryDto
+  bookings: OperatorTrainBookingItemDto[]
+}
+
 export const CLASS_DISPLAY_META: Record<
   TrainClassType,
   { label: string; description: string; badgeClass: string }

@@ -136,5 +136,17 @@ export const listBookingsQuerySchema = z.object({
     .optional(),
 });
 
+// অপারেটর/অ্যাডমিনের নির্দিষ্ট ট্রেনের বুকিং ফিল্টার করার কুয়েরি স্কিমা
+export const listTrainBookingsQuerySchema = listBookingsQuerySchema.extend({
+  journeyDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "journeyDate must be in YYYY-MM-DD format.")
+    .optional(),
+});
+
 export type CreateBookingBodyInput = z.infer<typeof createBookingBodySchema>;
 export type ListBookingsQueryInput = z.infer<typeof listBookingsQuerySchema>;
+export type ListTrainBookingsQueryInput = z.infer<
+  typeof listTrainBookingsQuerySchema
+>;

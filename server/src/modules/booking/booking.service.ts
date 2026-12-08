@@ -115,6 +115,42 @@ export interface BookingResponseDTO {
   updatedAt: Date;
 }
 
+// অপারেটর/অ্যাডমিনের জন্য নির্দিষ্ট ট্রেনের বুকিংয়ের অ্যাকাউন্টধারী যাত্রীর সারসংক্ষেপ টাইপ
+export interface TrainBookingCustomerDTO {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+}
+
+// অপারেটর/অ্যাডমিনের ট্রেন-ভিত্তিক বুকিং তালিকার প্রতিটি বুকিং আইটেম
+export interface OperatorTrainBookingItemDTO extends BookingResponseDTO {
+  pnr: string | null;
+  paymentRef: string | null;
+  bookedBy: TrainBookingCustomerDTO | null;
+}
+
+// নির্দিষ্ট ট্রেনের বুকিং ও রাজস্ব সারসংক্ষেপ
+export interface TrainBookingsSummaryDTO {
+  totalBookings: number;
+  confirmedCount: number;
+  lockedCount: number;
+  cancelledCount: number;
+  totalSeatsBooked: number;
+  paidRevenue: number;
+}
+
+// GET /api/v1/bookings/train/:trainId এন্ডপয়েন্টের পূর্ণ রেসপন্স টাইপ
+export interface TrainBookingsResponseDTO {
+  train: {
+    id: string;
+    trainNumber: string;
+    name: string;
+  };
+  summary: TrainBookingsSummaryDTO;
+  bookings: OperatorTrainBookingItemDTO[];
+}
+
 export class BookingServiceError extends Error {
   statusCode: number;
   code: string;
@@ -680,6 +716,106 @@ async function createUnpaidBooking(
   });
 }
 
+// TTL ক্লিনআপ ~৬০ সেকেন্ড পরপর চললেও মেয়াদোত্তীর্ণ LOCKED বুকিং কুয়েরি ফলাফলে না দেখানোর হেল্পার
+function isActiveOrFinalizedBooking(
+  doc: Pick<IBooking, "status" | "lockExpiresAt">,
+  now: Date
+): boolean {
+  return (
+    doc.status !== "LOCKED" ||
+    (doc.lockExpiresAt !== undefined && doc.lockExpiresAt > now)
+  );
+}
+
+// বুকিং লিস্টিংয়ের অভিন্ন MongoDB ফিল্টার তৈরির হেল্পার
+function buildBookingListFilter(
+  baseQuery: Record<string, unknown>,
+  filters?: {
+    journeyDate?: string | undefined;
+    status?: BookingStatus | undefined;
+    paymentStatus?: BookingPaymentStatus | undefined;
+  }
+): Record<string, unknown> {
+  const query: Record<string, unknown> = { ...baseQuery };
+
+  if (filters?.journeyDate) {
+    query.journeyDate = filters.journeyDate;
+  }
+  if (filters?.status) {
+    query.status = filters.status;
+  }
+  if (filters?.paymentStatus) {
+    query.paymentStatus = filters.paymentStatus;
+  }
+
+  return query;
+}
+
+// ট্রেনের বুকিংগুলোর বুকিং স্ট্যাটাস, সক্রিয় সিট ও পেইড আয়ের সারসংক্ষেপ হিসাব করে
+function buildTrainBookingsSummary(
+  docs: Array<WithId<IBooking>>
+): TrainBookingsSummaryDTO {
+  let confirmedCount = 0;
+  let lockedCount = 0;
+  let cancelledCount = 0;
+  let totalSeatsBooked = 0;
+  let paidRevenue = 0;
+
+  for (const doc of docs) {
+    if (doc.status === "CONFIRMED") {
+      confirmedCount += 1;
+      totalSeatsBooked += doc.seatCount;
+    } else if (doc.status === "LOCKED") {
+      lockedCount += 1;
+      totalSeatsBooked += doc.seatCount;
+    } else if (doc.status === "CANCELLED") {
+      cancelledCount += 1;
+    }
+
+    if (doc.paymentStatus === "PAID") {
+      paidRevenue += doc.fareBreakdown.totalFare;
+    }
+  }
+
+  return {
+    totalBookings: docs.length,
+    confirmedCount,
+    lockedCount,
+    cancelledCount,
+    totalSeatsBooked,
+    paidRevenue,
+  };
+}
+
+// বুকিং তালিকার সব ইউজারের নাম/ইমেইল/ফোন একবারে user কালেকশন থেকে লোড করে Map আকারে ফেরত দেয়
+async function loadBookingCustomersMap(
+  userIds: ObjectId[]
+): Promise<Map<string, TrainBookingCustomerDTO>> {
+  const customerMap = new Map<string, TrainBookingCustomerDTO>();
+  if (userIds.length === 0) {
+    return customerMap;
+  }
+
+  const users = await userCollection
+    .find(
+      { _id: { $in: userIds } },
+      { projection: { name: 1, email: 1, phone: 1 } }
+    )
+    .toArray();
+
+  for (const user of users) {
+    const id = user._id.toHexString();
+    customerMap.set(id, {
+      id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone ?? null,
+    });
+  }
+
+  return customerMap;
+}
+
 /**
  * লগইন করা ইউজারের নিজের বুকিং তালিকা লোড করে (মেয়াদোত্তীর্ণ না হওয়া UNPAID/LOCKED সহ)।
  */
@@ -691,30 +827,105 @@ async function getMyBookings(
   }
 ): Promise<BookingResponseDTO[]> {
   const now = new Date();
-  const query: Record<string, unknown> = {
-    userId: actor.userId,
-  };
-
-  if (filters?.status) {
-    query.status = filters.status;
-  }
-  if (filters?.paymentStatus) {
-    query.paymentStatus = filters.paymentStatus;
-  }
+  const query = buildBookingListFilter({ userId: actor.userId }, filters);
 
   const docs = await bookingCollection
     .find(query)
     .sort({ createdAt: -1 })
     .toArray();
 
-  // TTL ডিলিশন ~৬০ সেকেন্ড পরপর চলতে পারে, তাই মেয়াদোত্তীর্ণ LOCKED বুকিং কুয়েরিতেও বাদ দেওয়া হচ্ছে
   return docs
-    .filter(
-      (doc) =>
-        doc.status !== "LOCKED" ||
-        (doc.lockExpiresAt !== undefined && doc.lockExpiresAt > now)
-    )
+    .filter((doc) => isActiveOrFinalizedBooking(doc, now))
     .map((doc) => toBookingDTO(doc, now));
+}
+
+/**
+ * নির্দিষ্ট একটি ট্রেনের সব বৈধ বুকিং তালিকা লোড করে (শুধুমাত্র operator ও admin অনুমোদিত)।
+ */
+async function getBookingsByTrainId(
+  trainId: string,
+  actor: BookingActor,
+  filters?: {
+    journeyDate?: string | undefined;
+    status?: BookingStatus | undefined;
+    paymentStatus?: BookingPaymentStatus | undefined;
+  }
+): Promise<TrainBookingsResponseDTO> {
+  // Zero Client Trust: শুধুমাত্র ডাটাবেজ-যাচাইকৃত operator বা admin রোল অনুমোদিত
+  if (actor.role !== "operator" && actor.role !== "admin") {
+    throw new BookingServiceError(
+      403,
+      "FORBIDDEN",
+      "Only operator and admin roles can view bookings for a train."
+    );
+  }
+
+  if (!ObjectId.isValid(trainId)) {
+    throw new BookingServiceError(
+      400,
+      "INVALID_TRAIN_ID",
+      "Invalid train ID."
+    );
+  }
+
+  await ensureBookingIndexes();
+
+  const trainObjectId = new ObjectId(trainId);
+  const train = await trainCollection.findOne(
+    { _id: trainObjectId },
+    { projection: { trainNumber: 1, name: 1 } }
+  );
+
+  if (!train) {
+    throw new BookingServiceError(
+      404,
+      "TRAIN_NOT_FOUND",
+      "Train not found."
+    );
+  }
+
+  const now = new Date();
+  const query = buildBookingListFilter({ trainId: trainObjectId }, filters);
+
+  const rawDocs = await bookingCollection
+    .find(query)
+    .sort({ createdAt: -1 })
+    .toArray();
+
+  // মেয়াদোত্তীর্ণ LOCKED বুকিং বাদ দিয়ে শুধু কার্যকর বুকিং রাখা হচ্ছে
+  const validDocs = rawDocs.filter((doc) =>
+    isActiveOrFinalizedBooking(doc, now)
+  );
+
+  // ডুপ্লিকেট বাদ দিয়ে সংশ্লিষ্ট সব বুকিংকারীর অ্যাকাউন্ট তথ্য একবারে লোড করা হচ্ছে
+  const uniqueUserIds: ObjectId[] = [];
+  const seenUserKeys = new Set<string>();
+  for (const doc of validDocs) {
+    const key = doc.userId.toHexString();
+    if (!seenUserKeys.has(key)) {
+      seenUserKeys.add(key);
+      uniqueUserIds.push(doc.userId);
+    }
+  }
+
+  const customerMap = await loadBookingCustomersMap(uniqueUserIds);
+
+  const bookings: OperatorTrainBookingItemDTO[] = validDocs.map((doc) => ({
+    ...toBookingDTO(doc, now),
+    pnr: doc.pnr ?? null,
+    paymentRef: doc.paymentRef ?? null,
+    bookedBy: customerMap.get(doc.userId.toHexString()) ?? null,
+  }));
+
+  return {
+    train: {
+      id: trainObjectId.toHexString(),
+      trainNumber: train.trainNumber,
+      name: train.name,
+    },
+    summary: buildTrainBookingsSummary(validDocs),
+    bookings,
+  };
 }
 
 /**
@@ -770,5 +981,6 @@ export default {
   resolveBookingActor,
   createUnpaidBooking,
   getMyBookings,
+  getBookingsByTrainId,
   getBookingById,
 };
