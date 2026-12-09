@@ -122,6 +122,11 @@ export async function ensureBookingIndexes(): Promise<void> {
         { trainId: 1, createdAt: -1 },
         { name: "idx_booking_train_history" }
       ),
+      // ৭. অ্যাডমিন ড্যাশবোর্ড অ্যানালিটিক্স ($match ও $facet) দ্রুত চালানোর ইনডেক্স
+      bookingCollection.createIndex(
+        { status: 1, createdAt: -1 },
+        { name: "idx_booking_status_created" }
+      ),
     ])
       .then(() => undefined)
       .catch((error: unknown) => {

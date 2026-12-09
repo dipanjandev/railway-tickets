@@ -1,6 +1,11 @@
 import { ObjectId, type ClientSession, type WithId } from "mongodb";
 import { db, withMongoTransaction } from "../../config/db.ts";
 import {
+  AuthError,
+  resolveActorFromHeaders,
+  type AuthenticatedActor,
+} from "../../middleware/auth.middleware.ts";
+import {
   calculateBookingFareBreakdown,
   calculateSegmentDistanceKm,
 } from "../../utils/fare-calculator.ts";
@@ -43,23 +48,10 @@ interface ScheduleDoc {
   status: "ACTIVE" | "DELAYED" | "CANCELLED";
 }
 
-interface BetterAuthSessionDoc {
-  _id?: ObjectId;
-  token: string;
-  userId: ObjectId | string;
-  expiresAt: Date;
-}
-
 const stationCollection = db.collection<StationDoc>("stations");
 const scheduleCollection = db.collection<ScheduleDoc>("schedules");
-const sessionCollection = db.collection<BetterAuthSessionDoc>("session");
 
-export interface BookingActor {
-  userId: ObjectId;
-  name: string;
-  email: string;
-  role: UserRole;
-}
+export type BookingActor = AuthenticatedActor;
 
 export interface NormalizedBookingPassengerInput {
   name: string;
@@ -175,110 +167,22 @@ function buildSeatKey(coachName: string, seatNumber: string): string {
   return `${coachName.trim()}::${seatNumber.trim()}`;
 }
 
-function parseBetterAuthCookieToken(cookieHeader: string | undefined): string | null {
-  if (!cookieHeader) {
-    return null;
-  }
-
-  const pairs = cookieHeader.split(";");
-  for (const pair of pairs) {
-    const eqIndex = pair.indexOf("=");
-    if (eqIndex === -1) continue;
-    const key = pair.slice(0, eqIndex).trim();
-    const rawValue = pair.slice(eqIndex + 1).trim();
-
-    if (
-      key === "better-auth.session_token" ||
-      key === "__Secure-better-auth.session_token"
-    ) {
-      const decoded = decodeURIComponent(rawValue);
-      // Better Auth সেশন কুকির ফরম্যাট হলো `<token>.<signature>` — ডেটাবেসে মূল token অংশটি সংরক্ষিত থাকে
-      const dotIndex = decoded.indexOf(".");
-      const token = dotIndex !== -1 ? decoded.slice(0, dotIndex) : decoded;
-      return token.trim() || null;
-    }
-  }
-
-  return null;
-}
-
 /**
- * Better Auth সেশন কুকি অথবা ডেভেলপমেন্ট x-user-id হেডার থেকে প্রমাণিত ইউজার বের করে।
- * ক্লায়েন্ট থেকে পাঠানো কোনো role বিশ্বাস না করে সবসময় ডাটাবেজ থেকে ইউজার ও রোল পড়া হয়।
+ * শেয়ার্ড auth মিডলওয়্যারের সাহায্যে Better Auth সেশন কুকি অথবা x-user-id হেডার থেকে প্রমাণিত ইউজার বের করে।
+ * বুকিং সার্ভিসের নিজস্ব এরর ফরম্যাট বজায় রাখতে AuthError-কে BookingServiceError-এ রূপান্তর করা হয়।
  */
 export async function resolveBookingActor(
   cookieHeader: string | undefined,
   headerUserId: string | undefined
 ): Promise<BookingActor> {
-  const sessionToken = parseBetterAuthCookieToken(cookieHeader);
-  let resolvedUserObjectId: ObjectId | null = null;
-
-  if (sessionToken) {
-    const activeSession = await sessionCollection.findOne({
-      token: sessionToken,
-      expiresAt: { $gt: new Date() },
-    });
-
-    if (!activeSession) {
-      throw new BookingServiceError(
-        401,
-        "UNAUTHORIZED",
-        "Your session has expired or is invalid. Please sign in again."
-      );
+  try {
+    return await resolveActorFromHeaders(cookieHeader, headerUserId);
+  } catch (error: unknown) {
+    if (error instanceof AuthError) {
+      throw new BookingServiceError(error.statusCode, error.code, error.message);
     }
-
-    const rawSessionUserId = String(activeSession.userId);
-    if (!ObjectId.isValid(rawSessionUserId)) {
-      throw new BookingServiceError(
-        401,
-        "UNAUTHORIZED",
-        "Authenticated session does not reference a valid user."
-      );
-    }
-    resolvedUserObjectId = new ObjectId(rawSessionUserId);
-  } else if (headerUserId && headerUserId.trim().length > 0) {
-    const trimmedHeader = headerUserId.trim();
-    if (!ObjectId.isValid(trimmedHeader)) {
-      throw new BookingServiceError(
-        401,
-        "UNAUTHORIZED",
-        "Valid authentication session or x-user-id header is required."
-      );
-    }
-    resolvedUserObjectId = new ObjectId(trimmedHeader);
+    throw error;
   }
-
-  if (!resolvedUserObjectId) {
-    throw new BookingServiceError(
-      401,
-      "UNAUTHORIZED",
-      "Authentication required to perform booking operations."
-    );
-  }
-
-  const user = await userCollection.findOne({ _id: resolvedUserObjectId });
-  if (!user) {
-    throw new BookingServiceError(
-      401,
-      "UNAUTHORIZED",
-      "Authenticated user account was not found."
-    );
-  }
-
-  if (user.banned) {
-    throw new BookingServiceError(
-      403,
-      "FORBIDDEN",
-      "This account is restricted from making bookings."
-    );
-  }
-
-  return {
-    userId: resolvedUserObjectId,
-    name: user.name,
-    email: user.email,
-    role: user.role ?? "user",
-  };
 }
 
 function toBookingDTO(doc: WithId<IBooking>, now = new Date()): BookingResponseDTO {

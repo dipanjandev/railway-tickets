@@ -7,18 +7,119 @@ export const bookingRouter = Router();
 // এগ্রিগেশন Practice করার জন্য শুধু এটা বানানো হল।
 bookingRouter.get("/agg", async (req, res) => {
   // এখানে পাইপলাইন একটি আলাদা ভ্যারিয়েবলে ডিক্লিয়ার করা হল।
+  // const pipeline = [
+  //   // {
+  //   //   $match: {
+  //   //     status: "CONFIRMED",
+  //   //   },
+  //   // },
+  //   {
+  //     $project: {
+  //       trainName: 1,
+  //       trainNumber: 1,
+  //       coachName: 1,
+  //       classType: 1,
+  //       createdAt: 1,
+  //     },
+  //   },
+  //   {
+  //     $sort: {
+  //       createdAt: -1,
+  //     },
+  //   },
+  //   {
+  //     $limit: 6,
+  //   },
+  //   {
+  //     $skip: 1,
+  //   },
+  // ];
+
+  // const pipeline = [
+  //   {
+  //     $group: {
+  //       _id: "$trainNumber",
+  //       trainNameHere: {
+  //         $first: "$trainName",
+  //       },
+  //       totalBookingStatus: {
+  //         $sum: 1,
+  //       },
+  //       totalTicketsSold: {
+  //         $sum: "$seatCount",
+  //       },
+  //       totalRevenue: {
+  //         $sum: "$fareBreakdown.totalFare",
+  //       },
+  //     },
+  //   },
+  // ];
+
+  // const pipeline = [
+  //   {
+  //     $lookup: {
+  //       from: "user",
+  //       localField: "userId",
+  //       // আমার ডাটাবেজ এর মধ্যে ডাটা ObjectId হিসেবে থাকার কারণে আমাকে এখানে আর $addFields করে $toObjectId আর করার দরকার হয় নাই।
+  //       foreignField: "_id",
+  //       as: "user",
+  //     },
+  //   },
+  // ];
+
   const pipeline = [
     {
-      $match: {
-        status: "CONFIRMED",
+      $lookup: {
+        from: "user",
+        localField: "userId",
+        foreignField: "_id",
+        as: "userDetails",
       },
     },
     {
+      $lookup: {
+        from: "trains",
+        localField: "trainId",
+        foreignField: "_id",
+        as: "train",
+      },
+    },
+
+    //এরে অফ অবজেক্ট থেকে অবজেক্ট করা হল।
+    {
+      $unwind: "$train",
+    },
+
+    // $unwind করে এখানে এরে অফ অবজেক্ট থেকে একটি নরমাল অবজেক্ট এ কনভার্ট করা হল।
+    {
+      $unwind: "$userDetails",
+    },
+    {
       $project: {
-        trainName: 1,
+        userId: 1,
+        userName: "$userDetails.name",
+        trainId: 1,
         trainNumber: 1,
+        journeyDate: 1,
+        fromStationId: 1,
+        toStationId: 1,
+        fromStation: 1,
+        toStation: 1,
+        fromOrder: 1,
+        toOrder: 1,
         coachName: 1,
         classType: 1,
+        seatNumbers: 1,
+        seatKeys: 1,
+        seatCount: 1,
+        passengers: 1,
+        fareBreakdown: 1,
+        status: 1,
+        paymentStatus: 1,
+        lockExpiresAt: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        trainName: "$train.name",
       },
     },
   ];
