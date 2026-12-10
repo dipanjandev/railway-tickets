@@ -1,5 +1,6 @@
 "use client"
 
+import { ChatMarkdown } from "@/components/dashboard/ChatMarkdown"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Button } from "@/components/ui/button"
@@ -9,7 +10,13 @@ import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { API_BASE_URL, type ApiErrorResponse } from "@/lib/api-client"
 import { Bot, Loader2, Send, Sparkles, Trash2, User } from "lucide-react"
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react"
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 
 export type ChatRole = "user" | "assistant"
 
@@ -222,7 +229,7 @@ export function ChatBotClient() {
   }
 
   return (
-    <Card className="flex h-[calc(100vh-15rem)] min-h-[460px] flex-col gap-0 border-slate-200 bg-white py-0 shadow-xs">
+    <Card className="flex h-[calc(100vh-15rem)] min-h-115 flex-col gap-0 border-slate-200 bg-white py-0 shadow-xs">
       {/* চ্যাট হেডার: অ্যাসিস্ট্যান্ট পরিচিতি ও চ্যাট রিসেট বাটন */}
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 sm:px-5">
         <div className="flex items-center gap-2.5">
@@ -280,16 +287,21 @@ export function ChatBotClient() {
                 <Bubble
                   align={isUser ? "end" : "start"}
                   variant={isUser ? "default" : "muted"}
+                  className={isUser ? undefined : "max-w-[92%] sm:max-w-[85%]"}
                 >
                   <BubbleContent
                     className={
                       isUser
                         ? "bg-emerald-800 text-white"
-                        : "bg-slate-100 text-slate-800"
+                        : "bg-slate-100 px-4 py-3 text-slate-800"
                     }
                   >
                     {message.content ? (
-                      <p className="whitespace-pre-wrap">{message.content}</p>
+                      isUser ? (
+                        <p className="whitespace-pre-wrap">{message.content}</p>
+                      ) : (
+                        <ChatMarkdown content={message.content} />
+                      )
                     ) : (
                       <span className="inline-flex items-center gap-1.5 text-slate-500">
                         <Loader2
