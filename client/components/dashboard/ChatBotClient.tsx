@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Message, MessageContent } from "@/components/ui/message"
 import { Textarea } from "@/components/ui/textarea"
+import { toast } from "@/components/ui/toast"
+import { API_BASE_URL, type ApiErrorResponse } from "@/lib/api-client"
 import { Bot, Send, Sparkles, Trash2, User } from "lucide-react"
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react"
 
@@ -54,7 +56,62 @@ function createChatMessage(role: ChatRole, content: string): ChatMessage {
   }
 }
 
-// ড্যাশবোর্ডের ভেতরে মিনিমালিস্টিক AI চ্যাটবট UI কম্পোনেন্ট (পরবর্তীতে ব্যাকএন্ড API যুক্ত হবে)
+// ব্যাকএন্ডের POST /api/v1/chats থেকে স্ট্রিমিং টেক্সট পড়ে কলব্যাকে পাঠানোর হেল্পার
+async function streamChatReply(
+  message: string,
+  onChunk: (chunk: string) => void
+): Promise<string> {
+  const response = await fetch(`${API_BASE_URL}/chats`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ message }),
+  })
+
+  if (!response.ok) {
+    const errorPayload = (await response
+      .json()
+      .catch(() => null)) as ApiErrorResponse | null
+    const errorMessage =
+      errorPayload?.error?.message ??
+      `Request failed with status ${response.status}`
+    throw new Error(errorMessage)
+  }
+
+  const reader = response.body?.getReader()
+  if (!reader) {
+    const text = await response.text()
+    if (text) {
+      onChunk(text)
+    }
+    return text
+  }
+
+  const decoder = new TextDecoder()
+  let fullText = ""
+
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) {
+      break
+    }
+    const chunk = decoder.decode(value, { stream: true })
+    if (chunk) {
+      fullText += chunk
+      onChunk(chunk)
+    }
+  }
+
+  const trailing = decoder.decode()
+  if (trailing) {
+    fullText += trailing
+    onChunk(trailing)
+  }
+
+  return fullText
+}
+
+// ড্যাশবোর্ডের ভেতরে মিনিমালিস্টিক AI চ্যাটবট UI কম্পোনেন্ট (POST /api/v1/chats এর সাথে যুক্ত)
 export function ChatBotClient() {
   const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_MESSAGE])
   const [input, setInput] = useState<string>("")
@@ -66,7 +123,7 @@ export function ChatBotClient() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages])
 
-  // ইউজারের মেসেজ সাবমিট হ্যান্ডলার (পরবর্তীতে এখানে ব্যাকএন্ড API কল করা হবে)
+  // ইউজারের মেসেজ Express ব্যাকএন্ডের POST /api/v1/chats-এ পাঠিয়ে স্ট্রিমিং রেসপন্স দেখায়
   async function handleSendMessage(rawText: string): Promise<void> {
     const query = rawText.trim()
     if (!query || isSubmitting) {
@@ -74,18 +131,45 @@ export function ChatBotClient() {
     }
 
     const userMessage = createChatMessage("user", query)
+    const assistantMessage = createChatMessage("assistant", "")
 
-    setMessages((prev) => [...prev, userMessage])
+    setMessages((prev) => [...prev, userMessage, assistantMessage])
     setInput("")
     setIsSubmitting(true)
 
     try {
-      // TODO: পরবর্তীতে ব্যাকএন্ড চ্যাট API কল করে প্রকৃত রেসপন্স এখানে সেট করা হবে
-      const replyMessage = createChatMessage(
-        "assistant",
-        `Backend API is not connected yet. Received your query: "${query}"`
+      // স্ট্রিমিং চাংকগুলো একে একে পড়ে অ্যাসিস্ট্যান্ট মেসেজে যোগ করা হচ্ছে
+      const fullReply = await streamChatReply(query, (chunk) => {
+        setMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === assistantMessage.id
+              ? { ...msg, content: msg.content + chunk }
+              : msg
+          )
+        )
+      })
+
+      if (!fullReply.trim()) {
+        setMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === assistantMessage.id
+              ? { ...msg, content: "No response received." }
+              : msg
+          )
+        )
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Failed to get AI response."
+      toast.add({
+        title: "Chat request failed",
+        description: message,
+        type: "error",
+      })
+      // এরর হলে খালি প্লেসহোল্ডার বাবলটি সরিয়ে দেওয়া হচ্ছে
+      setMessages((prev) =>
+        prev.filter((msg) => msg.id !== assistantMessage.id)
       )
-      setMessages((prev) => [...prev, replyMessage])
     } finally {
       setIsSubmitting(false)
     }
@@ -111,7 +195,7 @@ export function ChatBotClient() {
   }
 
   return (
-    <Card className="flex h-[calc(100vh-15rem)] min-h-115 flex-col gap-0 border-slate-200 bg-white py-0 shadow-xs">
+    <Card className="flex h-[calc(100vh-15rem)] min-h-[460px] flex-col gap-0 border-slate-200 bg-white py-0 shadow-xs">
       {/* চ্যাট হেডার: অ্যাসিস্ট্যান্ট পরিচিতি ও চ্যাট রিসেট বাটন */}
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 sm:px-5">
         <div className="flex items-center gap-2.5">
@@ -123,7 +207,7 @@ export function ChatBotClient() {
               RailSheba Assistant
             </p>
             <p className="text-xs text-slate-500">
-              Client-side preview — ready for API integration
+              Ask questions about routes, schedules, and tickets
             </p>
           </div>
         </div>
@@ -134,6 +218,7 @@ export function ChatBotClient() {
             variant="ghost"
             size="sm"
             onClick={handleClearChat}
+            disabled={isSubmitting}
             className="text-slate-600 hover:text-slate-900"
           >
             <Trash2 aria-hidden="true" className="size-3.5" />
@@ -177,7 +262,9 @@ export function ChatBotClient() {
                         : "bg-slate-100 text-slate-800"
                     }
                   >
-                    <p className="whitespace-pre-wrap">{message.content}</p>
+                    <p className="whitespace-pre-wrap">
+                      {message.content || "Thinking..."}
+                    </p>
                   </BubbleContent>
                 </Bubble>
                 <span
