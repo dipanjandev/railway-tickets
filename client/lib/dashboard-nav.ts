@@ -5,6 +5,7 @@ import {
   CreditCard,
   LayoutDashboard,
   MapPin,
+  MessageSquare,
   QrCode,
   Search,
   Ticket,
@@ -30,6 +31,14 @@ export interface RoleDisplayMeta {
 export interface PortalNavContext {
   portalLabel: string
   items: readonly DashboardNavItem[]
+}
+
+// সব ড্যাশবোর্ড পোর্টালের জন্য শেয়ার্ড AI চ্যাট নেভিগেশন আইটেম
+const CHAT_NAV_ITEM: DashboardNavItem = {
+  label: "AI Chat",
+  href: "/dashboard/chat",
+  tooltip: "Ask RailSheba AI Assistant",
+  icon: MessageSquare,
 }
 
 // user রোল লগইন করলে সাইডবারে যে মেনুগুলো দেখাবে (/dashboard/user/*)
@@ -64,6 +73,7 @@ export const USER_ROLE_NAV: readonly DashboardNavItem[] = [
     tooltip: "Find Trains & Seats",
     icon: Search,
   },
+  CHAT_NAV_ITEM,
 ]
 
 // operator রোল লগইন করলে সাইডবারে যে মেনুগুলো দেখাবে (/dashboard/operator/*)
@@ -98,6 +108,7 @@ export const OPERATOR_ROLE_NAV: readonly DashboardNavItem[] = [
     tooltip: "Passenger & Coach Manifest",
     icon: ClipboardList,
   },
+  CHAT_NAV_ITEM,
 ]
 
 // admin রোল লগইন করলে সাইডবারে যে মেনুগুলো দেখাবে (/dashboard/admin/*)
@@ -138,6 +149,7 @@ export const ADMIN_ROLE_NAV: readonly DashboardNavItem[] = [
     tooltip: "SSLCommerz Transaction Audit",
     icon: CreditCard,
   },
+  CHAT_NAV_ITEM,
 ]
 
 export function isUserRole(rawRole?: string | null): rawRole is UserRole {
