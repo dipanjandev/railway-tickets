@@ -8,7 +8,7 @@ import { Message, MessageContent } from "@/components/ui/message"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { API_BASE_URL, type ApiErrorResponse } from "@/lib/api-client"
-import { Bot, Send, Sparkles, Trash2, User } from "lucide-react"
+import { Bot, Loader2, Send, Sparkles, Trash2, User } from "lucide-react"
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react"
 
 export type ChatRole = "user" | "assistant"
@@ -59,12 +59,14 @@ function createChatMessage(role: ChatRole, content: string): ChatMessage {
 // ব্যাকএন্ডের POST /api/v1/chats থেকে স্ট্রিমিং টেক্সট পড়ে কলব্যাকে পাঠানোর হেল্পার
 async function streamChatReply(
   message: string,
+  signal: AbortSignal,
   onChunk: (chunk: string) => void
 ): Promise<string> {
   const response = await fetch(`${API_BASE_URL}/chats`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
+    signal,
     body: JSON.stringify({ message }),
   })
 
@@ -117,11 +119,19 @@ export function ChatBotClient() {
   const [input, setInput] = useState<string>("")
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
   const bottomRef = useRef<HTMLDivElement | null>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
 
   // নতুন মেসেজ এলে চ্যাট তালিকা স্বয়ংক্রিয়ভাবে নিচে স্ক্রল করবে
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages])
+
+  // কম্পোনেন্ট আনমাউন্ট হলে চলমান স্ট্রিম রিকোয়েস্ট বাতিল করা হচ্ছে
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort()
+    }
+  }, [])
 
   // ইউজারের মেসেজ Express ব্যাকএন্ডের POST /api/v1/chats-এ পাঠিয়ে স্ট্রিমিং রেসপন্স দেখায়
   async function handleSendMessage(rawText: string): Promise<void> {
@@ -132,6 +142,8 @@ export function ChatBotClient() {
 
     const userMessage = createChatMessage("user", query)
     const assistantMessage = createChatMessage("assistant", "")
+    const controller = new AbortController()
+    abortControllerRef.current = controller
 
     setMessages((prev) => [...prev, userMessage, assistantMessage])
     setInput("")
@@ -139,15 +151,19 @@ export function ChatBotClient() {
 
     try {
       // স্ট্রিমিং চাংকগুলো একে একে পড়ে অ্যাসিস্ট্যান্ট মেসেজে যোগ করা হচ্ছে
-      const fullReply = await streamChatReply(query, (chunk) => {
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === assistantMessage.id
-              ? { ...msg, content: msg.content + chunk }
-              : msg
+      const fullReply = await streamChatReply(
+        query,
+        controller.signal,
+        (chunk) => {
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === assistantMessage.id
+                ? { ...msg, content: msg.content + chunk }
+                : msg
+            )
           )
-        )
-      })
+        }
+      )
 
       if (!fullReply.trim()) {
         setMessages((prev) =>
@@ -159,6 +175,11 @@ export function ChatBotClient() {
         )
       }
     } catch (error) {
+      // ব্যবহারকারী ইচ্ছাকৃতভাবে চ্যাট রিসেট বা আনমাউন্ট করলে এরর টোস্ট দেখানো হবে না
+      if (error instanceof DOMException && error.name === "AbortError") {
+        return
+      }
+
       const message =
         error instanceof Error ? error.message : "Failed to get AI response."
       toast.add({
@@ -171,6 +192,9 @@ export function ChatBotClient() {
         prev.filter((msg) => msg.id !== assistantMessage.id)
       )
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null
+      }
       setIsSubmitting(false)
     }
   }
@@ -191,6 +215,9 @@ export function ChatBotClient() {
   }
 
   function handleClearChat(): void {
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    setIsSubmitting(false)
     setMessages([INITIAL_MESSAGE])
   }
 
@@ -218,7 +245,6 @@ export function ChatBotClient() {
             variant="ghost"
             size="sm"
             onClick={handleClearChat}
-            disabled={isSubmitting}
             className="text-slate-600 hover:text-slate-900"
           >
             <Trash2 aria-hidden="true" className="size-3.5" />
@@ -262,9 +288,17 @@ export function ChatBotClient() {
                         : "bg-slate-100 text-slate-800"
                     }
                   >
-                    <p className="whitespace-pre-wrap">
-                      {message.content || "Thinking..."}
-                    </p>
+                    {message.content ? (
+                      <p className="whitespace-pre-wrap">{message.content}</p>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-slate-500">
+                        <Loader2
+                          aria-hidden="true"
+                          className="size-3.5 animate-spin"
+                        />
+                        <span>Thinking...</span>
+                      </span>
+                    )}
                   </BubbleContent>
                 </Bubble>
                 <span

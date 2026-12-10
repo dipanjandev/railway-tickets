@@ -81,8 +81,18 @@ chatRouter.post("/", async (req: Request, res: Response): Promise<void> => {
     // টেক্সট স্ট্রিম পাঠানোর জন্য রেসপন্স হেডার সেট করা হচ্ছে
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+
+    let isClosed = false;
+    req.on("close", () => {
+      isClosed = true;
+    });
 
     for await (const event of interaction) {
+      if (isClosed) {
+        break;
+      }
       if (event.event_type === "step.delta" && event.delta.type === "text") {
         res.write(event.delta.text);
       } else if (event.event_type === "error") {
