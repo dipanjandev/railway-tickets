@@ -14,6 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import Link from "next/link"
 import { Children, isValidElement, type ReactNode } from "react"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -84,16 +85,29 @@ const MARKDOWN_COMPONENTS: Components = {
       {children}
     </blockquote>
   ),
-  a: ({ href, children }) => (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer noopener"
-      className="font-medium text-emerald-800 underline underline-offset-2 hover:text-emerald-700"
-    >
-      {children}
-    </a>
-  ),
+  a: ({ href, children }) => {
+    if (href && href.startsWith("/")) {
+      return (
+        <Link
+          href={href}
+          className="font-medium text-emerald-800 underline underline-offset-2 hover:text-emerald-700"
+        >
+          {children}
+        </Link>
+      )
+    }
+
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="font-medium text-emerald-800 underline underline-offset-2 hover:text-emerald-700"
+      >
+        {children}
+      </a>
+    )
+  },
   code: ({ children }) => (
     <code className="rounded bg-slate-200/75 px-1.5 py-0.5 font-mono text-xs text-slate-900">
       {children}

@@ -23,6 +23,14 @@ const env = getGeminiKey();
 const ai = new GoogleGenAI({ apiKey: env.gemini_api_key });
 
 const MAX_TOOL_ROUNDS = 4;
+const CHECKOUT_ACTION_MARKER_PREFIX = "<!--RAILSHEBA_ACTION:";
+const CHECKOUT_ACTION_MARKER_SUFFIX = "-->";
+
+interface CheckoutRedirectAction {
+  type: "REDIRECT_CHECKOUT";
+  bookingId: string;
+  checkoutPath: string;
+}
 
 // চ্যাট রিকোয়েস্ট বডি যাচাইয়ের জন্য Zod স্কিমা (মাল্টি-টার্ন মেমোরির জন্য ঐচ্ছিক conversationId সহ)
 const createChatSchema = z.object({
@@ -214,6 +222,7 @@ chatRouter.post("/", async (req: Request, res: Response): Promise<void> => {
     let latestCompletedInteractionId: string | undefined = sessionInteractionId;
     let assistantReplyText = "";
     let usedFallbackTranscript = false;
+    let pendingCheckoutAction: CheckoutRedirectAction | null = null;
     let round = 0;
 
     // প্রয়োজনে মডেল একাধিক ধাপে ডেটাবেজ টুল কল করে চূড়ান্ত স্ট্রিমিং উত্তর তৈরি করবে
@@ -261,8 +270,13 @@ chatRouter.post("/", async (req: Request, res: Response): Promise<void> => {
           } else if (event.event_type === "step.delta") {
             if (event.delta.type === "text") {
               ensureStreamHeaders(res);
-              assistantReplyText += event.delta.text;
-              res.write(event.delta.text);
+              // সার্ভার-যাচাইকৃত অ্যাকশন মার্কার যাতে মডেল নিজে নকল করতে না পারে
+              const sanitizedDelta = event.delta.text.replaceAll(
+                "RAILSHEBA_ACTION",
+                "ACTION"
+              );
+              assistantReplyText += sanitizedDelta;
+              res.write(sanitizedDelta);
             } else if (event.delta.type === "arguments_delta") {
               const pending = pendingCalls.get(event.index);
               if (pending && event.delta.arguments) {
@@ -310,6 +324,23 @@ chatRouter.post("/", async (req: Request, res: Response): Promise<void> => {
       for (const call of pendingCalls.values()) {
         const args = resolveToolArguments(call);
         const execution = await executeChatTool(call.name, args, actor);
+
+        // create_chat_booking সফল হলে ক্লায়েন্টকে সরাসরি চেকআউট পেজে নেওয়ার জন্য যাচাইকৃত অ্যাকশন সংরক্ষণ করা হচ্ছে
+        if (
+          call.name === "create_chat_booking" &&
+          !execution.isError &&
+          execution.data.created === true &&
+          typeof execution.data.bookingId === "string" &&
+          typeof execution.data.checkoutPath === "string" &&
+          execution.data.checkoutPath.startsWith("/payment/")
+        ) {
+          pendingCheckoutAction = {
+            type: "REDIRECT_CHECKOUT",
+            bookingId: execution.data.bookingId,
+            checkoutPath: execution.data.checkoutPath,
+          };
+        }
+
         toolResults.push({
           type: "function_result",
           call_id: call.id,
@@ -338,6 +369,14 @@ chatRouter.post("/", async (req: Request, res: Response): Promise<void> => {
     }
 
     ensureStreamHeaders(res);
+    // স্ট্রিমের শেষে অ্যাকশন মার্কার পাঠানো হচ্ছে যাতে চ্যাট UI বুকিংয়ের পর সরাসরি চেকআউট পেজে নিয়ে যেতে পারে
+    if (pendingCheckoutAction && !isClosed) {
+      res.write(
+        `\n\n${CHECKOUT_ACTION_MARKER_PREFIX}${JSON.stringify(
+          pendingCheckoutAction
+        )}${CHECKOUT_ACTION_MARKER_SUFFIX}`
+      );
+    }
     res.end();
   } catch (error: unknown) {
     console.error("Chat interaction failed:", error);

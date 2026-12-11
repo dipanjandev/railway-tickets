@@ -3,14 +3,25 @@
 import { ChatMarkdown } from "@/components/dashboard/ChatMarkdown"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Message, MessageContent } from "@/components/ui/message"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { API_BASE_URL, type ApiErrorResponse } from "@/lib/api-client"
+import { cn } from "@/lib/utils"
 import type { UserRole } from "@/lib/permissions"
-import { Bot, Loader2, Send, Sparkles, Trash2, User } from "lucide-react"
+import {
+  ArrowRight,
+  Bot,
+  Loader2,
+  Send,
+  Sparkles,
+  Trash2,
+  User,
+} from "lucide-react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -26,7 +37,24 @@ export interface ChatMessage {
   role: ChatRole
   content: string
   createdAt: string
+  checkoutPath?: string
 }
+
+interface CheckoutRedirectAction {
+  bookingId: string
+  checkoutPath: string
+}
+
+interface StreamChatResult {
+  displayText: string
+  checkoutAction: CheckoutRedirectAction | null
+}
+
+const CHECKOUT_ACTION_MARKER_PREFIX = "<!--RAILSHEBA_ACTION:"
+const CHECKOUT_ACTION_MARKER_PATTERN =
+  /<!--RAILSHEBA_ACTION:(\{[\s\S]*?\})-->/
+const VALID_CHECKOUT_PATH_PATTERN = /^\/payment\/[a-f0-9]{24}$/i
+const CHECKOUT_REDIRECT_DELAY_MS = 1200
 
 // প্রারম্ভিক স্বাগত বার্তা ও দ্রুত পরীক্ষার জন্য কিছু নমুনা প্রশ্ন
 const INITIAL_MESSAGE: ChatMessage = {
@@ -38,6 +66,7 @@ const INITIAL_MESSAGE: ChatMessage = {
 }
 
 const PASSENGER_SAMPLE_PROMPTS: readonly string[] = [
+  "Find trains from Dhaka to Jamalpur tomorrow and help me book a seat",
   "What is my latest booking confirmation and transaction ID?",
   "Do you have a refund policy?",
   "Are there trains between midnight and 6 AM?",
@@ -84,13 +113,64 @@ function createConversationId(): string {
   return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
 }
 
+// স্ট্রিমিং চলাকালীন অ্যাকশন মার্কার বা এর আংশিক অংশ চ্যাট বাবলে না দেখিয়ে লুকিয়ে রাখে
+function stripActionTrailerForDisplay(rawText: string): string {
+  const markerIndex = rawText.indexOf(CHECKOUT_ACTION_MARKER_PREFIX)
+  if (markerIndex !== -1) {
+    return rawText.slice(0, markerIndex).trimEnd()
+  }
+
+  for (
+    let len = CHECKOUT_ACTION_MARKER_PREFIX.length - 1;
+    len >= 4;
+    len -= 1
+  ) {
+    if (rawText.endsWith(CHECKOUT_ACTION_MARKER_PREFIX.slice(0, len))) {
+      return rawText.slice(0, -len).trimEnd()
+    }
+  }
+
+  return rawText
+}
+
+// সার্ভার থেকে আসা যাচাইকৃত চেকআউট রিডাইরেক্ট অ্যাকশন নিরাপদে পার্স করে
+function extractCheckoutAction(rawText: string): CheckoutRedirectAction | null {
+  const match = rawText.match(CHECKOUT_ACTION_MARKER_PATTERN)
+  if (!match || !match[1]) {
+    return null
+  }
+
+  try {
+    const parsed = JSON.parse(match[1]) as {
+      type?: unknown
+      bookingId?: unknown
+      checkoutPath?: unknown
+    }
+    if (
+      parsed.type === "REDIRECT_CHECKOUT" &&
+      typeof parsed.bookingId === "string" &&
+      typeof parsed.checkoutPath === "string" &&
+      VALID_CHECKOUT_PATH_PATTERN.test(parsed.checkoutPath)
+    ) {
+      return {
+        bookingId: parsed.bookingId,
+        checkoutPath: parsed.checkoutPath,
+      }
+    }
+  } catch {
+    // অবৈধ JSON হলে রিডাইরেক্ট এড়িয়ে সাধারণ চ্যাট টেক্সট দেখানো হবে
+  }
+
+  return null
+}
+
 // ব্যাকএন্ডের POST /api/v1/chats থেকে স্ট্রিমিং টেক্সট পড়ে কলব্যাকে পাঠানোর হেল্পার
 async function streamChatReply(
   message: string,
   conversationId: string,
   signal: AbortSignal,
-  onChunk: (chunk: string) => void
-): Promise<string> {
+  onDisplayText: (displayText: string) => void
+): Promise<StreamChatResult> {
   const response = await fetch(`${API_BASE_URL}/chats`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -112,14 +192,18 @@ async function streamChatReply(
   const reader = response.body?.getReader()
   if (!reader) {
     const text = await response.text()
-    if (text) {
-      onChunk(text)
+    const displayText = stripActionTrailerForDisplay(text)
+    if (displayText) {
+      onDisplayText(displayText)
     }
-    return text
+    return {
+      displayText,
+      checkoutAction: extractCheckoutAction(text),
+    }
   }
 
   const decoder = new TextDecoder()
-  let fullText = ""
+  let rawFullText = ""
 
   while (true) {
     const { value, done } = await reader.read()
@@ -128,18 +212,21 @@ async function streamChatReply(
     }
     const chunk = decoder.decode(value, { stream: true })
     if (chunk) {
-      fullText += chunk
-      onChunk(chunk)
+      rawFullText += chunk
+      onDisplayText(stripActionTrailerForDisplay(rawFullText))
     }
   }
 
   const trailing = decoder.decode()
   if (trailing) {
-    fullText += trailing
-    onChunk(trailing)
+    rawFullText += trailing
+    onDisplayText(stripActionTrailerForDisplay(rawFullText))
   }
 
-  return fullText
+  return {
+    displayText: stripActionTrailerForDisplay(rawFullText),
+    checkoutAction: extractCheckoutAction(rawFullText),
+  }
 }
 
 export interface ChatBotClientProps {
@@ -148,6 +235,7 @@ export interface ChatBotClientProps {
 
 // ড্যাশবোর্ডের ভেতরে মিনিমালিস্টিক AI চ্যাটবট UI কম্পোনেন্ট (POST /api/v1/chats এর সাথে যুক্ত)
 export function ChatBotClient({ userRole = "user" }: ChatBotClientProps) {
+  const router = useRouter()
   const samplePrompts = getSamplePromptsForRole(userRole)
   const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_MESSAGE])
   const [input, setInput] = useState<string>("")
@@ -155,16 +243,20 @@ export function ChatBotClient({ userRole = "user" }: ChatBotClientProps) {
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const conversationIdRef = useRef<string | null>(null)
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // নতুন মেসেজ এলে চ্যাট তালিকা স্বয়ংক্রিয়ভাবে নিচে স্ক্রল করবে
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages])
 
-  // কম্পোনেন্ট আনমাউন্ট হলে চলমান স্ট্রিম রিকোয়েস্ট বাতিল করা হচ্ছে
+  // কম্পোনেন্ট আনমাউন্ট হলে চলমান স্ট্রিম ও রিডাইরেক্ট টাইমার পরিষ্কার করা হচ্ছে
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort()
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current)
+      }
     }
   }, [])
 
@@ -173,6 +265,11 @@ export function ChatBotClient({ userRole = "user" }: ChatBotClientProps) {
     const query = rawText.trim()
     if (!query || isSubmitting) {
       return
+    }
+
+    if (redirectTimerRef.current) {
+      clearTimeout(redirectTimerRef.current)
+      redirectTimerRef.current = null
     }
 
     if (!conversationIdRef.current) {
@@ -190,23 +287,23 @@ export function ChatBotClient({ userRole = "user" }: ChatBotClientProps) {
     setIsSubmitting(true)
 
     try {
-      // স্ট্রিমিং চাংকগুলো একে একে পড়ে অ্যাসিস্ট্যান্ট মেসেজে যোগ করা হচ্ছে
-      const fullReply = await streamChatReply(
+      // স্ট্রিমিং টেক্সট পড়ে অ্যাসিস্ট্যান্ট মেসেজে রিয়েল-টাইমে আপডেট করা হচ্ছে
+      const { displayText, checkoutAction } = await streamChatReply(
         query,
         activeConversationId,
         controller.signal,
-        (chunk) => {
+        (nextDisplayText) => {
           setMessages((prev) =>
             prev.map((msg) =>
               msg.id === assistantMessage.id
-                ? { ...msg, content: msg.content + chunk }
+                ? { ...msg, content: nextDisplayText }
                 : msg
             )
           )
         }
       )
 
-      if (!fullReply.trim()) {
+      if (!displayText.trim() && !checkoutAction) {
         setMessages((prev) =>
           prev.map((msg) =>
             msg.id === assistantMessage.id
@@ -214,6 +311,26 @@ export function ChatBotClient({ userRole = "user" }: ChatBotClientProps) {
               : msg
           )
         )
+      }
+
+      // বুকিং তৈরি সফল হলে বাটন দেখিয়ে স্বয়ংক্রিয়ভাবে চেকআউট রিভিউ পেজে নিয়ে যাওয়া হচ্ছে
+      if (checkoutAction) {
+        setMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === assistantMessage.id
+              ? { ...msg, checkoutPath: checkoutAction.checkoutPath }
+              : msg
+          )
+        )
+        toast.add({
+          title: "Seats locked for 5 minutes",
+          description: "Taking you to the checkout review page...",
+          type: "success",
+        })
+        redirectTimerRef.current = setTimeout(() => {
+          redirectTimerRef.current = null
+          router.push(checkoutAction.checkoutPath)
+        }, CHECKOUT_REDIRECT_DELAY_MS)
       }
     } catch (error) {
       // ব্যবহারকারী ইচ্ছাকৃতভাবে চ্যাট রিসেট বা আনমাউন্ট করলে এরর টোস্ট দেখানো হবে না
@@ -258,6 +375,10 @@ export function ChatBotClient({ userRole = "user" }: ChatBotClientProps) {
   function handleClearChat(): void {
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
+    if (redirectTimerRef.current) {
+      clearTimeout(redirectTimerRef.current)
+      redirectTimerRef.current = null
+    }
     conversationIdRef.current = null
     setIsSubmitting(false)
     setMessages([INITIAL_MESSAGE])
@@ -335,7 +456,26 @@ export function ChatBotClient({ userRole = "user" }: ChatBotClientProps) {
                       isUser ? (
                         <p className="whitespace-pre-wrap">{message.content}</p>
                       ) : (
-                        <ChatMarkdown content={message.content} />
+                        <>
+                          <ChatMarkdown content={message.content} />
+                          {message.checkoutPath ? (
+                            <div className="mt-3 border-t border-slate-200/80 pt-2.5">
+                              <Link
+                                href={message.checkoutPath}
+                                className={cn(
+                                  buttonVariants({ size: "sm" }),
+                                  "bg-emerald-800 text-white hover:bg-emerald-700"
+                                )}
+                              >
+                                <span>Review &amp; Pay Now</span>
+                                <ArrowRight
+                                  aria-hidden="true"
+                                  className="size-3.5"
+                                />
+                              </Link>
+                            </div>
+                          ) : null}
+                        </>
                       )
                     ) : (
                       <span className="inline-flex items-center gap-1.5 text-slate-500">

@@ -2,13 +2,18 @@ import type { Interactions } from "@google/genai";
 import { ObjectId, type WithId } from "mongodb";
 import { z } from "zod";
 import { db } from "../../config/db.ts";
+import type { AuthenticatedActor } from "../../middleware/auth.middleware.ts";
 import {
   calculateBookingFareBreakdown,
   calculateSegmentDistanceKm,
 } from "../../utils/fare-calculator.ts";
 import { hasSegmentOverlap } from "../../utils/segment-overlap.ts";
 import { bookingCollection } from "../booking/booking.model.ts";
-import { MAX_SEATS_PER_TRIP } from "../booking/booking.service.ts";
+import bookingService, {
+  BookingServiceError,
+  MAX_SEATS_PER_TRIP,
+  type NormalizedBookingPassengerInput,
+} from "../booking/booking.service.ts";
 import {
   trainCollection,
   type ClassType,
@@ -106,6 +111,36 @@ const seatAvailabilityArgSchema = z.object({
   classType: z.enum(["SHOVON_CHAIR", "SNIGDHA", "AC_B"]).optional(),
 });
 
+const chatBookingPassengerSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Passenger name must be at least 2 characters.")
+    .max(100, "Passenger name cannot exceed 100 characters."),
+  coachName: z.string().trim().min(1, "Coach name is required."),
+  seatNumber: z.string().trim().min(1, "Seat number is required."),
+});
+
+const createChatBookingArgSchema = z.object({
+  trainId: z.string().trim().min(1).optional(),
+  trainNumber: z.string().trim().min(1).optional(),
+  journeyDate: journeyDateSchema,
+  fromStation: z.string().trim().min(1).max(100).optional(),
+  toStation: z.string().trim().min(1).max(100).optional(),
+  fromStationId: z.string().trim().min(1).optional(),
+  toStationId: z.string().trim().min(1).optional(),
+  fromOrder: z.number().int().min(1).optional(),
+  toOrder: z.number().int().min(1).optional(),
+  passengers: z
+    .array(chatBookingPassengerSchema)
+    .min(1, "At least 1 passenger is required.")
+    .max(
+      MAX_SEATS_PER_TRIP,
+      `At most ${MAX_SEATS_PER_TRIP} seats can be booked per trip.`
+    ),
+  userConfirmed: z.boolean(),
+});
+
 function buildSeatLookupKey(coachName: string, seatNumber: string): string {
   return `${coachName.trim().toUpperCase()}::${seatNumber.trim().toUpperCase()}`;
 }
@@ -189,6 +224,131 @@ function findMatchingStopInTrain(
         stop.city.toLowerCase().includes(normalized)
     )
   );
+}
+
+// trainId অথবা trainNumber দিয়ে ডাটাবেজ থেকে সক্রিয় ট্রেন ডকুমেন্ট খুঁজে আনে
+async function resolveActiveTrainByIdOrNumber(params: {
+  trainId?: string | undefined;
+  trainNumber?: string | undefined;
+}): Promise<
+  | { ok: true; train: WithId<ITrain> }
+  | { ok: false; errorPayload: Record<string, unknown> }
+> {
+  if (!params.trainId && !params.trainNumber) {
+    return {
+      ok: false,
+      errorPayload: {
+        error: "Provide either trainId or trainNumber.",
+      },
+    };
+  }
+
+  let train: WithId<ITrain> | null = null;
+  if (params.trainId) {
+    if (!ObjectId.isValid(params.trainId)) {
+      return {
+        ok: false,
+        errorPayload: { error: "Invalid trainId format." },
+      };
+    }
+    train = await trainCollection.findOne({ _id: new ObjectId(params.trainId) });
+  } else if (params.trainNumber) {
+    const cleanedNumber = params.trainNumber.replace(/^#/, "").trim();
+    train = await trainCollection.findOne({ trainNumber: cleanedNumber });
+  }
+
+  if (!train || !train.isActive) {
+    return {
+      ok: false,
+      errorPayload: {
+        found: false,
+        error: "Requested train was not found or is currently inactive.",
+      },
+    };
+  }
+
+  return { ok: true, train };
+}
+
+// ট্রেনের রুট স্টপ থেকে শুরুর ও গন্তব্য স্টপ যাচাই করে দিকনির্দেশনা নিশ্চিত করে
+function resolveTrainSegmentStops(
+  train: WithId<ITrain>,
+  routeStops: readonly RouteStopSummary[],
+  params: {
+    fromStation?: string | undefined;
+    toStation?: string | undefined;
+    fromStationId?: string | undefined;
+    toStationId?: string | undefined;
+    fromOrder?: number | undefined;
+    toOrder?: number | undefined;
+  }
+):
+  | {
+      ok: true;
+      fromStop: RouteStopSummary;
+      toStop: RouteStopSummary;
+    }
+  | {
+      ok: false;
+      errorPayload: Record<string, unknown>;
+    } {
+  let fromStop: RouteStopSummary | undefined;
+  let toStop: RouteStopSummary | undefined;
+
+  if (params.fromOrder !== undefined && params.toOrder !== undefined) {
+    fromStop = routeStops.find((stop) => stop.stopOrder === params.fromOrder);
+    toStop = routeStops.find((stop) => stop.stopOrder === params.toOrder);
+  } else if (params.fromStationId && params.toStationId) {
+    fromStop = routeStops.find(
+      (stop) => stop.stationId === params.fromStationId
+    );
+    toStop = routeStops.find((stop) => stop.stationId === params.toStationId);
+  } else if (params.fromStation && params.toStation) {
+    fromStop = findMatchingStopInTrain(routeStops, params.fromStation);
+    toStop = findMatchingStopInTrain(routeStops, params.toStation);
+  } else {
+    return {
+      ok: false,
+      errorPayload: {
+        error:
+          "Provide either (fromStation and toStation) or (fromOrder and toOrder).",
+        trainId: train._id.toHexString(),
+        trainNumber: train.trainNumber,
+        trainName: train.name,
+        routeStops,
+      },
+    };
+  }
+
+  if (!fromStop || !toStop) {
+    return {
+      ok: false,
+      errorPayload: {
+        error:
+          "One or both stations do not stop on this train's route. Check routeStops for valid stations.",
+        trainId: train._id.toHexString(),
+        trainNumber: train.trainNumber,
+        trainName: train.name,
+        routeStops,
+      },
+    };
+  }
+
+  if (fromStop.stopOrder >= toStop.stopOrder) {
+    return {
+      ok: false,
+      errorPayload: {
+        error:
+          "Invalid segment direction: origin stopOrder must be strictly before destination stopOrder.",
+        trainId: train._id.toHexString(),
+        trainNumber: train.trainNumber,
+        trainName: train.name,
+        routeStops,
+      },
+    };
+  }
+
+  return { ok: true, fromStop, toStop };
 }
 
 // নির্দিষ্ট ট্রেন ও যাত্রার তারিখের জন্য সেগমেন্ট ওভারল্যাপ অনুযায়ী দখলকৃত/লকড সিটের ম্যাপ তৈরি করে
@@ -504,88 +664,28 @@ export async function executeGetSeatAvailability(
     };
   }
 
-  const {
-    trainId,
-    trainNumber,
-    journeyDate,
-    fromStation,
-    toStation,
-    fromOrder,
-    toOrder,
-    coachName,
-    classType,
-  } = parsed.data;
+  const { journeyDate, coachName, classType } = parsed.data;
 
-  if (!trainId && !trainNumber) {
-    return {
-      error: "Provide either trainId or trainNumber to check seat availability.",
-    };
+  const trainResult = await resolveActiveTrainByIdOrNumber({
+    trainId: parsed.data.trainId,
+    trainNumber: parsed.data.trainNumber,
+  });
+  if (!trainResult.ok) {
+    return trainResult.errorPayload;
   }
 
-  let train: WithId<ITrain> | null = null;
-  if (trainId) {
-    if (!ObjectId.isValid(trainId)) {
-      return { error: "Invalid trainId format." };
-    }
-    train = await trainCollection.findOne({ _id: new ObjectId(trainId) });
-  } else if (trainNumber) {
-    const cleanedNumber = trainNumber.replace(/^#/, "").trim();
-    train = await trainCollection.findOne({ trainNumber: cleanedNumber });
-  }
-
-  if (!train || !train.isActive) {
-    return {
-      found: false,
-      error: "Requested train was not found or is currently inactive.",
-    };
-  }
-
+  const train = trainResult.train;
   const stationMap = await loadStationsMap(
     train.routeStops.map((stop) => stop.stationId)
   );
   const routeStops = buildRouteStopsWithStations(train, stationMap);
 
-  let resolvedFromStop: RouteStopSummary | undefined;
-  let resolvedToStop: RouteStopSummary | undefined;
-
-  if (fromOrder !== undefined && toOrder !== undefined) {
-    resolvedFromStop = routeStops.find((stop) => stop.stopOrder === fromOrder);
-    resolvedToStop = routeStops.find((stop) => stop.stopOrder === toOrder);
-  } else if (fromStation && toStation) {
-    resolvedFromStop = findMatchingStopInTrain(routeStops, fromStation);
-    resolvedToStop = findMatchingStopInTrain(routeStops, toStation);
-  } else {
-    return {
-      error:
-        "Provide either (fromStation and toStation) or (fromOrder and toOrder).",
-      trainId: train._id.toHexString(),
-      trainNumber: train.trainNumber,
-      trainName: train.name,
-      routeStops,
-    };
+  const segmentResult = resolveTrainSegmentStops(train, routeStops, parsed.data);
+  if (!segmentResult.ok) {
+    return segmentResult.errorPayload;
   }
 
-  if (!resolvedFromStop || !resolvedToStop) {
-    return {
-      error:
-        "One or both stations do not stop on this train's route. Check routeStops for valid stations.",
-      trainId: train._id.toHexString(),
-      trainNumber: train.trainNumber,
-      trainName: train.name,
-      routeStops,
-    };
-  }
-
-  if (resolvedFromStop.stopOrder >= resolvedToStop.stopOrder) {
-    return {
-      error:
-        "Invalid segment direction: origin stopOrder must be strictly before destination stopOrder.",
-      trainId: train._id.toHexString(),
-      trainNumber: train.trainNumber,
-      trainName: train.name,
-      routeStops,
-    };
-  }
+  const { fromStop: resolvedFromStop, toStop: resolvedToStop } = segmentResult;
 
   const schedule = await scheduleCollection.findOne({
     trainId: train._id,
@@ -644,8 +744,154 @@ export async function executeGetSeatAvailability(
   };
 }
 
-// যাত্রী ও স্টাফ উভয়ের জন্য ট্রেন সার্চ ও লাইভ সিট দেখার রিড-অনলি Gemini টুল সংজ্ঞা
-export const PASSENGER_BOOKING_READ_TOOLS: Interactions.Tool[] = [
+// ট্রেনের কোচ ও সিট নম্বর কেস-ইনসেন্সিটিভভাবে যাচাই করে ক্যাননিকাল নাম ও সিট নম্বরে রূপান্তর করে
+function normalizeBookingPassengersForTrain(
+  train: WithId<ITrain>,
+  passengers: readonly { name: string; coachName: string; seatNumber: string }[]
+): NormalizedBookingPassengerInput[] {
+  return passengers.map((passenger) => {
+    const requestedCoach = passenger.coachName.trim().toLowerCase();
+    const matchedCoach = train.coaches.find(
+      (coach) => coach.coachName.trim().toLowerCase() === requestedCoach
+    );
+
+    const requestedSeat = passenger.seatNumber.trim().toLowerCase();
+    const matchedSeat = matchedCoach?.seats.find(
+      (seat) => seat.seatNumber.trim().toLowerCase() === requestedSeat
+    );
+
+    return {
+      name: passenger.name.trim(),
+      coachName: matchedCoach?.coachName ?? passenger.coachName.trim(),
+      seatNumber: matchedSeat?.seatNumber ?? passenger.seatNumber.trim(),
+    };
+  });
+}
+
+// ইউজারের চূড়ান্ত সম্মতি নিয়ে অ্যাটমিক ট্রানজেকশনে আনপেইড (LOCKED) বুকিং তৈরি করে এবং চেকআউট পাথ দেয়
+export async function executeCreateChatBooking(
+  actor: AuthenticatedActor,
+  rawArgs: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const parsed = createChatBookingArgSchema.safeParse(rawArgs);
+  if (!parsed.success) {
+    return {
+      created: false,
+      error: "Invalid booking details provided.",
+      details: parsed.error.flatten().fieldErrors,
+    };
+  }
+
+  // সেফটি গার্ড: ইউজার স্পষ্টভাবে কনফার্ম না করলে কখনো সিট লক করা হবে না
+  if (!parsed.data.userConfirmed) {
+    return {
+      created: false,
+      confirmationRequired: true,
+      error:
+        "User confirmation is required before locking seats. Summarize the train, date, route, passengers, seat numbers, and total fare, then ask the user to confirm before retrying with userConfirmed=true.",
+    };
+  }
+
+  const trainResult = await resolveActiveTrainByIdOrNumber({
+    trainId: parsed.data.trainId,
+    trainNumber: parsed.data.trainNumber,
+  });
+  if (!trainResult.ok) {
+    return {
+      created: false,
+      ...trainResult.errorPayload,
+    };
+  }
+
+  const train = trainResult.train;
+  const stationMap = await loadStationsMap(
+    train.routeStops.map((stop) => stop.stationId)
+  );
+  const routeStops = buildRouteStopsWithStations(train, stationMap);
+
+  const segmentResult = resolveTrainSegmentStops(train, routeStops, parsed.data);
+  if (!segmentResult.ok) {
+    return {
+      created: false,
+      ...segmentResult.errorPayload,
+    };
+  }
+
+  const normalizedPassengers = normalizeBookingPassengersForTrain(
+    train,
+    parsed.data.passengers
+  );
+
+  // একই তারিখের schedule ডকুমেন্ট থাকলে সেটি লিংক করে দেওয়া হচ্ছে
+  const existingSchedule = await scheduleCollection.findOne(
+    { trainId: train._id, journeyDate: parsed.data.journeyDate },
+    { projection: { _id: 1 } }
+  );
+
+  try {
+    // Zero Client Trust: সার্ভারের অ্যাটমিক বুকিং সার্ভিসই ভাড়া, ৪-সিট সীমা ও সেগমেন্ট কনফ্লিক্ট যাচাই করবে
+    const booking = await bookingService.createUnpaidBooking(
+      {
+        ...(existingSchedule?._id
+          ? { scheduleId: existingSchedule._id.toHexString() }
+          : {
+              trainId: train._id.toHexString(),
+              journeyDate: parsed.data.journeyDate,
+            }),
+        fromStationId: segmentResult.fromStop.stationId,
+        toStationId: segmentResult.toStop.stationId,
+        passengers: normalizedPassengers,
+      },
+      actor
+    );
+
+    return {
+      created: true,
+      bookingId: booking.bookingId,
+      status: booking.status,
+      paymentStatus: booking.paymentStatus,
+      trainId: booking.trainId,
+      trainNumber: booking.trainNumber,
+      trainName: booking.trainName,
+      journeyDate: booking.journeyDate,
+      route: `${booking.fromStation.name} to ${booking.toStation.name}`,
+      fromStation: `${booking.fromStation.name} (${booking.fromStation.code})`,
+      toStation: `${booking.toStation.name} (${booking.toStation.code})`,
+      coachName: booking.coachName,
+      classType: booking.classType,
+      seatNumbers: booking.seatNumbers,
+      seatCount: booking.seatCount,
+      passengers: booking.passengers.map((passenger) => ({
+        name: passenger.name,
+        coachName: passenger.coachName,
+        seatNumber: passenger.seatNumber,
+        seatType: passenger.seatType,
+        baseFare: passenger.baseFare,
+      })),
+      fareBreakdown: booking.fareBreakdown,
+      currency: "BDT",
+      lockExpiresAt: booking.lockExpiresAt
+        ? booking.lockExpiresAt.toISOString()
+        : null,
+      expiresInSeconds: booking.expiresInSeconds,
+      checkoutPath: `/payment/${booking.bookingId}`,
+    };
+  } catch (error: unknown) {
+    if (error instanceof BookingServiceError) {
+      return {
+        created: false,
+        errorCode: error.code,
+        error: error.message,
+        ...(error.details ? { details: error.details } : {}),
+      };
+    }
+
+    throw error;
+  }
+}
+
+// যাত্রী ও স্টাফ উভয়ের জন্য ট্রেন সার্চ, লাইভ সিট দেখা ও কনফার্মেশনসহ বুকিং তৈরির Gemini টুল সংজ্ঞা
+export const PASSENGER_BOOKING_TOOLS: Interactions.Tool[] = [
   {
     type: "function",
     name: "search_trains",
@@ -729,6 +975,82 @@ export const PASSENGER_BOOKING_READ_TOOLS: Interactions.Tool[] = [
           type: "string",
           enum: ["SHOVON_CHAIR", "SNIGDHA", "AC_B"],
           description: "Optional seat class filter.",
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    name: "create_chat_booking",
+    description:
+      "Create an atomic unpaid LOCKED booking (held for 5 minutes) on behalf of the authenticated user and return the checkoutPath (/payment/<bookingId>). ONLY call this AFTER showing the complete summary (train, date, route, seats, passenger names, server-computed fare) and receiving explicit user confirmation.",
+    parameters: {
+      type: "object",
+      required: ["journeyDate", "passengers", "userConfirmed"],
+      properties: {
+        trainId: {
+          type: "string",
+          description: "MongoDB trainId for the selected train.",
+        },
+        trainNumber: {
+          type: "string",
+          description: "Train number if trainId is unavailable.",
+        },
+        journeyDate: {
+          type: "string",
+          description: "Journey date in YYYY-MM-DD format.",
+        },
+        fromStation: {
+          type: "string",
+          description: "Origin station name, code, or city.",
+        },
+        toStation: {
+          type: "string",
+          description: "Destination station name, code, or city.",
+        },
+        fromStationId: {
+          type: "string",
+          description: "Origin station ObjectId if known.",
+        },
+        toStationId: {
+          type: "string",
+          description: "Destination station ObjectId if known.",
+        },
+        fromOrder: {
+          type: "integer",
+          description: "Origin stopOrder on the route.",
+        },
+        toOrder: {
+          type: "integer",
+          description: "Destination stopOrder on the route.",
+        },
+        passengers: {
+          type: "array",
+          description:
+            "1 to 4 passengers, each matched with their exact coachName and available seatNumber.",
+          items: {
+            type: "object",
+            required: ["name", "coachName", "seatNumber"],
+            properties: {
+              name: {
+                type: "string",
+                description: "Passenger full name (2-100 characters).",
+              },
+              coachName: {
+                type: "string",
+                description: "Coach name (e.g., 'KA').",
+              },
+              seatNumber: {
+                type: "string",
+                description: "Available seat number (e.g., 'KA-1').",
+              },
+            },
+          },
+        },
+        userConfirmed: {
+          type: "boolean",
+          description:
+            "Must be true ONLY if the user explicitly confirmed the full booking summary in the chat.",
         },
       },
     },

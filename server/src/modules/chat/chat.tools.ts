@@ -17,9 +17,10 @@ import {
 import type { ClassType } from "../train/train.model.ts";
 import { userCollection } from "../user/user.model.ts";
 import {
+  executeCreateChatBooking,
   executeGetSeatAvailability,
   executeSearchTrains,
-  PASSENGER_BOOKING_READ_TOOLS,
+  PASSENGER_BOOKING_TOOLS,
 } from "./chat.booking-tools.ts";
 
 // চ্যাট টুল রেসপন্সে ব্যবহৃত বুকিং তথ্যের স্ট্রাকচার্ড DTO
@@ -552,7 +553,7 @@ async function executeGetRecentSystemPayments(
 }
 
 const PASSENGER_TOOLS: Interactions.Tool[] = [
-  ...PASSENGER_BOOKING_READ_TOOLS,
+  ...PASSENGER_BOOKING_TOOLS,
   {
     type: "function",
     name: "get_my_latest_booking",
@@ -673,6 +674,13 @@ export async function executeChatTool(
       }
       case "get_seat_availability": {
         const result = await executeGetSeatAvailability(rawArgs);
+        return {
+          isError: typeof result.error === "string",
+          data: result,
+        };
+      }
+      case "create_chat_booking": {
+        const result = await executeCreateChatBooking(actor, rawArgs);
         return {
           isError: typeof result.error === "string",
           data: result,
