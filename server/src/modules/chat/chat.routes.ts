@@ -2,6 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { getGeminiKey } from "../../config/env.ts";
+import { buildFaqSystemInstruction } from "./chat.faq.ts";
 
 export const chatRouter = Router();
 
@@ -74,6 +75,7 @@ chatRouter.post("/", async (req: Request, res: Response): Promise<void> => {
   try {
     const interaction = await ai.interactions.create({
       model: env.gemini_model,
+      system_instruction: buildFaqSystemInstruction(),
       input: parsed.data.message,
       stream: true,
     });

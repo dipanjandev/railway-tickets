@@ -37,9 +37,9 @@ const INITIAL_MESSAGE: ChatMessage = {
 }
 
 const SAMPLE_PROMPTS: readonly string[] = [
-  "Trains from Dhaka to Sylhet",
-  "Check SNIGDHA seat fare",
-  "How do I cancel a PNR?",
+  "Do you have a refund policy?",
+  "Are there trains between midnight and 6 AM?",
+  "What is the maximum seat limit per booking?",
 ]
 
 // বর্তমান সময় সংক্ষিপ্ত ফরম্যাটে দেখানোর হেল্পার
