@@ -1,3 +1,5 @@
+import type { AuthenticatedActor } from "../../middleware/auth.middleware.ts";
+
 // RailSheba চ্যাটবটের জন্য অভ্যন্তরীণ (Internal) FAQ আইটেমের টাইপ
 export interface FaqItem {
   id: string;
@@ -66,9 +68,10 @@ export const RAILWAY_FAQS: readonly FaqItem[] = [
   },
 ];
 
-// Gemini মডেলের জন্য FAQ-ভিত্তিক সিস্টেম নির্দেশনা তৈরি করার হেল্পার
+// প্রমাণিত ইউজারের রোল ও অভ্যন্তরীণ FAQ সমন্বয় করে Gemini সিস্টেম নির্দেশনা তৈরি করে
 export function buildFaqSystemInstruction(
-  faqs: readonly FaqItem[] = RAILWAY_FAQS
+  faqs: readonly FaqItem[] = RAILWAY_FAQS,
+  actor?: Pick<AuthenticatedActor, "name" | "role">
 ): string {
   const faqEntries = faqs
     .map(
@@ -77,12 +80,32 @@ export function buildFaqSystemInstruction(
     )
     .join("\n\n");
 
+  const isPrivileged = actor?.role === "operator" || actor?.role === "admin";
+  const roleLabel =
+    actor?.role === "admin"
+      ? "ADMIN"
+      : actor?.role === "operator"
+        ? "OPERATOR"
+        : "PASSENGER (role: user)";
+
+  const actorRules = actor
+    ? [
+        `Authenticated User Context: Name="${actor.name}", Verified Role=${roleLabel}.`,
+        isPrivileged
+          ? "Role Capabilities (OPERATOR/ADMIN): You have access to both personal tools (get_my_*) and system-wide payment tools (get_latest_system_payment, get_recent_system_payments). When an operator or admin asks for the last/latest payment transaction ID or recent payments without specifying 'my', use get_latest_system_payment or get_recent_system_payments. When they ask about their own booking, use get_my_*."
+          : "Role Capabilities (PASSENGER): You MUST only access this passenger's own bookings and payments via get_my_latest_booking, get_my_recent_bookings, and get_my_latest_payment. If a passenger asks for system-wide payment transactions or another user's booking/transaction ID, politely refuse and explain that system-wide payment data is restricted to operators and admins.",
+      ]
+    : [];
+
   return [
     "You are the RailSheba AI Assistant for our railway ticket booking system.",
-    "Always check the Internal RailSheba FAQ list below before answering.",
+    "Always check the Internal RailSheba FAQ list below before answering policy questions.",
     "If the user's question matches or relates to any FAQ item, you MUST answer directly and faithfully using that FAQ's answer. Never contradict these policies or invent a different policy.",
+    "For questions about booking confirmations, booking statuses, PNR, or payment transaction IDs, ALWAYS call the appropriate database lookup tool before answering. Never guess or fabricate IDs, statuses, fares, or dates; only report exact values returned by the tools (if a field such as pnr is null, note that it is not assigned or omit it rather than inventing one).",
+    ...actorRules,
     "Keep answers clear, concise, and formatted in clean Markdown.",
-    "If the user asks for live train times, seat availability, or personal booking records that are not in the FAQ, explain what is covered by policy and suggest using the Search Trains or My Bookings page in the dashboard.",
+    "Never use LaTeX math syntax (such as $...$, \\rightarrow, or \\to) for routes, arrows, or currency; always write plain text like 'to' or Unicode arrows like '→'.",
+    "If the user asks for live train seat availability or route searches that do not have a dedicated tool, guide them to the Search Trains page in the dashboard.",
     "",
     "Internal RailSheba FAQ:",
     faqEntries,

@@ -9,6 +9,7 @@ import { Message, MessageContent } from "@/components/ui/message"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { API_BASE_URL, type ApiErrorResponse } from "@/lib/api-client"
+import type { UserRole } from "@/lib/permissions"
 import { Bot, Loader2, Send, Sparkles, Trash2, User } from "lucide-react"
 import {
   type FormEvent,
@@ -36,11 +37,23 @@ const INITIAL_MESSAGE: ChatMessage = {
   createdAt: "Now",
 }
 
-const SAMPLE_PROMPTS: readonly string[] = [
+const PASSENGER_SAMPLE_PROMPTS: readonly string[] = [
+  "What is my latest booking confirmation and transaction ID?",
   "Do you have a refund policy?",
   "Are there trains between midnight and 6 AM?",
-  "What is the maximum seat limit per booking?",
 ]
+
+const STAFF_SAMPLE_PROMPTS: readonly string[] = [
+  "What is the last payment transaction ID?",
+  "Show the last 3 payment transactions",
+  "Do you have a refund policy?",
+]
+
+function getSamplePromptsForRole(role: UserRole): readonly string[] {
+  return role === "admin" || role === "operator"
+    ? STAFF_SAMPLE_PROMPTS
+    : PASSENGER_SAMPLE_PROMPTS
+}
 
 // বর্তমান সময় সংক্ষিপ্ত ফরম্যাটে দেখানোর হেল্পার
 function formatCurrentTime(): string {
@@ -120,8 +133,13 @@ async function streamChatReply(
   return fullText
 }
 
+export interface ChatBotClientProps {
+  userRole?: UserRole
+}
+
 // ড্যাশবোর্ডের ভেতরে মিনিমালিস্টিক AI চ্যাটবট UI কম্পোনেন্ট (POST /api/v1/chats এর সাথে যুক্ত)
-export function ChatBotClient() {
+export function ChatBotClient({ userRole = "user" }: ChatBotClientProps) {
+  const samplePrompts = getSamplePromptsForRole(userRole)
   const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_MESSAGE])
   const [input, setInput] = useState<string>("")
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
@@ -330,7 +348,7 @@ export function ChatBotClient() {
         {/* প্রথম অবস্থায় দ্রুত ক্লিকযোগ্য নমুনা প্রশ্ন */}
         {messages.length === 1 ? (
           <div className="flex flex-wrap gap-2 pt-2">
-            {SAMPLE_PROMPTS.map((prompt) => (
+            {samplePrompts.map((prompt) => (
               <Button
                 key={prompt}
                 type="button"

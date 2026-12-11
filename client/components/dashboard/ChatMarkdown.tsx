@@ -140,12 +140,25 @@ const MARKDOWN_COMPONENTS: Components = {
   ),
 }
 
+// মডেল যদি ভুল করে LaTeX তীর চিহ্ন ($\rightarrow$ বা \rightarrow) পাঠায়, সেগুলোকে সাধারণ ইউনিকোড অ্যারোতে রূপান্তর করে
+function normalizeChatMarkdown(content: string): string {
+  return content
+    .replace(/\$\s*\\(?:rightarrow|to)\s*\$/g, "→")
+    .replace(/\$\s*\\leftarrow\s*\$/g, "←")
+    .replace(/\$\s*\\leftrightarrow\s*\$/g, "↔")
+    .replace(/\\rightarrow\b/g, "→")
+    .replace(/\\leftarrow\b/g, "←")
+    .replace(/\\leftrightarrow\b/g, "↔")
+}
+
 // AI-এর Markdown ও GFM টেবিল রেসপন্স সুন্দরভাবে ফরম্যাট করে দেখানোর কম্পোনেন্ট
 export function ChatMarkdown({ content }: Readonly<ChatMarkdownProps>) {
+  const normalizedContent = normalizeChatMarkdown(content)
+
   return (
     <div className="min-w-0 text-sm">
       <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
-        {content}
+        {normalizedContent}
       </Markdown>
     </div>
   )

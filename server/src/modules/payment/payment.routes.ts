@@ -133,7 +133,30 @@ paymentRouter.post("/init", async (req: Request, res: Response) => {
   try {
     // getSSLCz কল করে গেটওয়ে পেজের URL নেওয়া হচ্ছে
     const apiResponse: SslCommerzInitResponse = await getSSLCz().init(data);
-    const gatewayPageURL = apiResponse.GatewayPageURL;
+    const gatewayPageURL =
+      typeof apiResponse?.GatewayPageURL === "string"
+        ? apiResponse.GatewayPageURL.trim()
+        : "";
+
+    // sslcommerz-lts অনেক সময় নেটওয়ার্ক এরর throw না করে Error অবজেক্ট বা failedreason রিটার্ন করে; তাই URL না থাকলে 502 পাঠানো হচ্ছে
+    if (!gatewayPageURL) {
+      console.error("SSLCommerz init failed without GatewayPageURL:", apiResponse);
+
+      const gatewayErrorMessage =
+        apiResponse instanceof Error
+          ? "SSLCommerz payment gateway is currently unreachable. Please try again later."
+          : typeof apiResponse?.failedreason === "string" &&
+              apiResponse.failedreason.trim().length > 0
+            ? `SSLCommerz gateway error: ${apiResponse.failedreason.trim()}`
+            : "SSLCommerz payment gateway did not return a checkout URL.";
+
+      res.status(502).json({
+        success: false,
+        message: gatewayErrorMessage,
+      });
+      return;
+    }
+
     console.log("Redirecting to: ", gatewayPageURL);
 
     res.send({
