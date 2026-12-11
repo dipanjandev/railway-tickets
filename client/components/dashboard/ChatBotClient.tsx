@@ -76,9 +76,18 @@ function createChatMessage(role: ChatRole, content: string): ChatMessage {
   }
 }
 
+// ইউনিক কনভারসেশন আইডি তৈরির হেল্পার যাতে একই চ্যাট সেশনের আগের কথা মনে রাখা যায়
+function createConversationId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID()
+  }
+  return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
 // ব্যাকএন্ডের POST /api/v1/chats থেকে স্ট্রিমিং টেক্সট পড়ে কলব্যাকে পাঠানোর হেল্পার
 async function streamChatReply(
   message: string,
+  conversationId: string,
   signal: AbortSignal,
   onChunk: (chunk: string) => void
 ): Promise<string> {
@@ -87,7 +96,7 @@ async function streamChatReply(
     headers: { "Content-Type": "application/json" },
     credentials: "include",
     signal,
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, conversationId }),
   })
 
   if (!response.ok) {
@@ -145,6 +154,7 @@ export function ChatBotClient({ userRole = "user" }: ChatBotClientProps) {
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const conversationIdRef = useRef<string | null>(null)
 
   // নতুন মেসেজ এলে চ্যাট তালিকা স্বয়ংক্রিয়ভাবে নিচে স্ক্রল করবে
   useEffect(() => {
@@ -165,6 +175,11 @@ export function ChatBotClient({ userRole = "user" }: ChatBotClientProps) {
       return
     }
 
+    if (!conversationIdRef.current) {
+      conversationIdRef.current = createConversationId()
+    }
+    const activeConversationId = conversationIdRef.current
+
     const userMessage = createChatMessage("user", query)
     const assistantMessage = createChatMessage("assistant", "")
     const controller = new AbortController()
@@ -178,6 +193,7 @@ export function ChatBotClient({ userRole = "user" }: ChatBotClientProps) {
       // স্ট্রিমিং চাংকগুলো একে একে পড়ে অ্যাসিস্ট্যান্ট মেসেজে যোগ করা হচ্ছে
       const fullReply = await streamChatReply(
         query,
+        activeConversationId,
         controller.signal,
         (chunk) => {
           setMessages((prev) =>
@@ -242,6 +258,7 @@ export function ChatBotClient({ userRole = "user" }: ChatBotClientProps) {
   function handleClearChat(): void {
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
+    conversationIdRef.current = null
     setIsSubmitting(false)
     setMessages([INITIAL_MESSAGE])
   }

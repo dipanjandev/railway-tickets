@@ -8,6 +8,12 @@ import {
   resolveActorFromHeaders,
 } from "../../middleware/auth.middleware.ts";
 import { buildFaqSystemInstruction, RAILWAY_FAQS } from "./chat.faq.ts";
+import {
+  buildFallbackContextInput,
+  loadChatSession,
+  saveChatTurn,
+  type ChatTurnRecord,
+} from "./chat.session.ts";
 import { executeChatTool, getChatToolsForActor } from "./chat.tools.ts";
 
 export const chatRouter = Router();
@@ -18,13 +24,20 @@ const ai = new GoogleGenAI({ apiKey: env.gemini_api_key });
 
 const MAX_TOOL_ROUNDS = 4;
 
-// চ্যাট রিকোয়েস্ট বডি যাচাইয়ের জন্য Zod স্কিমা
+// চ্যাট রিকোয়েস্ট বডি যাচাইয়ের জন্য Zod স্কিমা (মাল্টি-টার্ন মেমোরির জন্য ঐচ্ছিক conversationId সহ)
 const createChatSchema = z.object({
   message: z
     .string()
     .trim()
     .min(1, "Message is required.")
     .max(4000, "Message is too long."),
+  conversationId: z
+    .string()
+    .trim()
+    .min(8, "Conversation ID is invalid.")
+    .max(128, "Conversation ID is too long.")
+    .regex(/^[a-zA-Z0-9_-]+$/, "Conversation ID contains invalid characters.")
+    .optional(),
 });
 
 interface PendingToolCall {
@@ -156,16 +169,55 @@ chatRouter.post("/", async (req: Request, res: Response): Promise<void> => {
     isClosed = true;
   });
 
+  const conversationId = parsed.data.conversationId;
+  let storedTurns: ChatTurnRecord[] = [];
+  let sessionInteractionId: string | undefined;
+
+  if (conversationId) {
+    try {
+      const existingSession = await loadChatSession(conversationId, actor.userId);
+      if (existingSession) {
+        sessionInteractionId = existingSession.lastInteractionId;
+        storedTurns = existingSession.turns;
+      }
+    } catch (error: unknown) {
+      if (error instanceof AuthError) {
+        res.status(error.statusCode).json({
+          success: false,
+          error: {
+            code: error.code,
+            message: error.message,
+          },
+        });
+        return;
+      }
+
+      console.error("Failed to load chat session:", error);
+      res.status(500).json({
+        success: false,
+        error: {
+          code: "CHAT_SESSION_ERROR",
+          message: "Failed to load conversation memory.",
+        },
+      });
+      return;
+    }
+  }
+
   const tools = getChatToolsForActor(actor);
   const systemInstruction = buildFaqSystemInstruction(RAILWAY_FAQS, actor);
 
   try {
-    let previousInteractionId: string | undefined;
+    let previousInteractionId: string | undefined = sessionInteractionId;
     let currentInput: Interactions.InteractionCreateParamsStreaming["input"] =
       parsed.data.message;
+    let latestCompletedInteractionId: string | undefined = sessionInteractionId;
+    let assistantReplyText = "";
+    let usedFallbackTranscript = false;
+    let round = 0;
 
     // প্রয়োজনে মডেল একাধিক ধাপে ডেটাবেজ টুল কল করে চূড়ান্ত স্ট্রিমিং উত্তর তৈরি করবে
-    for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+    while (round < MAX_TOOL_ROUNDS) {
       if (isClosed) {
         break;
       }
@@ -181,44 +233,66 @@ chatRouter.post("/", async (req: Request, res: Response): Promise<void> => {
           : {}),
       };
 
-      const interactionStream = await ai.interactions.create(params);
       const pendingCalls = new Map<number, PendingToolCall>();
       let roundInteractionId: string | undefined;
 
-      for await (const event of interactionStream) {
-        if (isClosed) {
-          break;
-        }
+      try {
+        const interactionStream = await ai.interactions.create(params);
 
-        if (event.event_type === "interaction.created") {
-          roundInteractionId = event.interaction.id;
-        } else if (event.event_type === "interaction.completed") {
-          roundInteractionId = event.interaction.id;
-        } else if (
-          event.event_type === "step.start" &&
-          event.step.type === "function_call"
-        ) {
-          pendingCalls.set(event.index, {
-            id: event.step.id,
-            name: event.step.name,
-            arguments: event.step.arguments ?? {},
-            argumentChunks: "",
-          });
-        } else if (event.event_type === "step.delta") {
-          if (event.delta.type === "text") {
-            ensureStreamHeaders(res);
-            res.write(event.delta.text);
-          } else if (event.delta.type === "arguments_delta") {
-            const pending = pendingCalls.get(event.index);
-            if (pending && event.delta.arguments) {
-              pending.argumentChunks += event.delta.arguments;
-            }
+        for await (const event of interactionStream) {
+          if (isClosed) {
+            break;
           }
-        } else if (event.event_type === "error") {
-          throw new Error(
-            event.error?.message ?? "Gemini interaction stream failed."
-          );
+
+          if (event.event_type === "interaction.created") {
+            roundInteractionId = event.interaction.id;
+          } else if (event.event_type === "interaction.completed") {
+            roundInteractionId = event.interaction.id;
+          } else if (
+            event.event_type === "step.start" &&
+            event.step.type === "function_call"
+          ) {
+            pendingCalls.set(event.index, {
+              id: event.step.id,
+              name: event.step.name,
+              arguments: event.step.arguments ?? {},
+              argumentChunks: "",
+            });
+          } else if (event.event_type === "step.delta") {
+            if (event.delta.type === "text") {
+              ensureStreamHeaders(res);
+              assistantReplyText += event.delta.text;
+              res.write(event.delta.text);
+            } else if (event.delta.type === "arguments_delta") {
+              const pending = pendingCalls.get(event.index);
+              if (pending && event.delta.arguments) {
+                pending.argumentChunks += event.delta.arguments;
+              }
+            }
+          } else if (event.event_type === "error") {
+            throw new Error(
+              event.error?.message ?? "Gemini interaction stream failed."
+            );
+          }
         }
+      } catch (roundError: unknown) {
+        // আগের interaction ID মেয়াদোত্তীর্ণ বা অকার্যকর হলে সংরক্ষিত টার্ন হিস্ট্রি দিয়ে পুনরায় চেষ্টা করা হচ্ছে
+        if (
+          round === 0 &&
+          previousInteractionId &&
+          !usedFallbackTranscript &&
+          !res.headersSent
+        ) {
+          usedFallbackTranscript = true;
+          previousInteractionId = undefined;
+          currentInput = buildFallbackContextInput(storedTurns, parsed.data.message);
+          continue;
+        }
+        throw roundError;
+      }
+
+      if (roundInteractionId) {
+        latestCompletedInteractionId = roundInteractionId;
       }
 
       if (isClosed || pendingCalls.size === 0) {
@@ -247,6 +321,20 @@ chatRouter.post("/", async (req: Request, res: Response): Promise<void> => {
 
       previousInteractionId = roundInteractionId;
       currentInput = toolResults;
+      round += 1;
+    }
+
+    // ইউজার কানেকশন কেটে না গেলে পরবর্তী মেসেজে মেমোরি ধরে রাখতে interaction ID ও টার্ন সেভ করা হচ্ছে
+    if (conversationId && !isClosed) {
+      await saveChatTurn({
+        conversationId,
+        userId: actor.userId,
+        userMessage: parsed.data.message,
+        assistantReply: assistantReplyText,
+        ...(latestCompletedInteractionId
+          ? { lastInteractionId: latestCompletedInteractionId }
+          : {}),
+      });
     }
 
     ensureStreamHeaders(res);
