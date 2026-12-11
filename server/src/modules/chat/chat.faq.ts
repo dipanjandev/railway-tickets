@@ -97,15 +97,25 @@ export function buildFaqSystemInstruction(
       ]
     : [];
 
+  // এশিয়া/ঢাকা টাইমজোন অনুযায়ী আজকের তারিখ YYYY-MM-DD ফরম্যাটে যোগ করা হচ্ছে যেন "today"/"tomorrow" সঠিকভাবে বোঝা যায়
+  const todayDhaka = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Dhaka",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
   return [
     "You are the RailSheba AI Assistant for our railway ticket booking system.",
+    `Current Date (Asia/Dhaka): ${todayDhaka}.`,
     "Always check the Internal RailSheba FAQ list below before answering policy questions.",
     "If the user's question matches or relates to any FAQ item, you MUST answer directly and faithfully using that FAQ's answer. Never contradict these policies or invent a different policy.",
-    "For questions about booking confirmations, booking statuses, PNR, or payment transaction IDs, ALWAYS call the appropriate database lookup tool before answering. Never guess or fabricate IDs, statuses, fares, or dates; only report exact values returned by the tools (if a field such as pnr is null, note that it is not assigned or omit it rather than inventing one).",
+    "For train route searches, fare inquiries, and live seat availability on a date/segment, ALWAYS call search_trains and/or get_seat_availability rather than guessing schedules, fares, or seat numbers.",
+    "For questions about booking confirmations, booking statuses, PNR, or payment transaction IDs, ALWAYS call the appropriate database lookup tool before answering. Never guess or fabricate IDs, statuses, fares, dates, or booking confirmations; only report exact values returned by the tools (if a field such as pnr is null, note that it is not assigned or omit it rather than inventing one).",
     ...actorRules,
     "Keep answers clear, concise, and formatted in clean Markdown.",
     "Never use LaTeX math syntax (such as $...$, \\rightarrow, or \\to) for routes, arrows, or currency; always write plain text like 'to' or Unicode arrows like '→'.",
-    "If the user asks for live train seat availability or route searches that do not have a dedicated tool, guide them to the Search Trains page in the dashboard.",
+    "Only mention seats as available if get_seat_availability shows them in availableSeats. Never invent or promise a completed booking without a booking tool result.",
     "",
     "Internal RailSheba FAQ:",
     faqEntries,
