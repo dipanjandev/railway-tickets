@@ -4,7 +4,6 @@ import { z } from "zod";
 import { getGeminiKey } from "../../config/env.ts";
 import {
   AuthError,
-  readHeaderUserId,
   resolveActorFromHeaders,
 } from "../../middleware/auth.middleware.ts";
 import { buildFaqSystemInstruction, RAILWAY_FAQS } from "./chat.faq.ts";
@@ -144,11 +143,8 @@ chatRouter.post("/", async (req: Request, res: Response): Promise<void> => {
 
   let actor;
   try {
-    // Zero Client Trust: সেশন কুকি বা হেডার থেকে ডেটাবেজ-যাচাইকৃত ইউজার ও রোল বের করা হচ্ছে
-    actor = await resolveActorFromHeaders(
-      req.headers.cookie,
-      readHeaderUserId(req)
-    );
+    // Zero Client Trust: শুধুমাত্র যাচাইকৃত Better Auth সেশন কুকি থেকে ইউজার ও রোল বের করা হচ্ছে
+    actor = await resolveActorFromHeaders(req.headers.cookie);
   } catch (error: unknown) {
     if (error instanceof AuthError) {
       res.status(error.statusCode).json({

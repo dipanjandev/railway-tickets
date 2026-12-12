@@ -1,7 +1,6 @@
 import type { Request, Response } from "express";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
-import { userCollection } from "../user/user.model.ts";
 import trainService, {
   TrainServiceError,
   type TrainActor,
@@ -91,37 +90,22 @@ const trainSearchQuerySchema = z.object({
   ),
 });
 
-// রিকোয়েস্ট থেকে ইউজার আইডি নিয়ে ডাটাবেজ থেকে রোল যাচাই করার হেল্পার (শুধু operator ও admin অনুমোদিত)
-// TODO: পরবর্তীতে Better Auth সেশন মিডলওয়্যার যুক্ত হলে সেশন কুকি থেকে ইউজার যাচাই করা হবে
-async function resolveTrainActor(req: Request, res: Response): Promise<TrainActor | null> {
-  const rawHeader = req.headers["x-user-id"] ?? req.headers["x-operator-id"];
-  const userId = typeof rawHeader === "string" ? rawHeader.trim() : "";
-
-  if (!userId || !ObjectId.isValid(userId)) {
+// requireRole মিডলওয়্যার থেকে সংযুক্ত প্রমাণিত ইউজার (res.locals.actor) যাচাই করে TrainActor তৈরি করা হচ্ছে
+function resolveTrainActor(res: Response): TrainActor | null {
+  const actor = res.locals.actor;
+  if (!actor) {
     res.status(401).json({
       success: false,
       error: {
         code: "UNAUTHORIZED",
-        message: "Valid user ID header (x-user-id or x-operator-id) is required.",
-      },
-    });
-    return null;
-  }
-
-  const user = await userCollection.findOne({ _id: new ObjectId(userId) });
-  if (!user) {
-    res.status(401).json({
-      success: false,
-      error: {
-        code: "UNAUTHORIZED",
-        message: "User account not found.",
+        message: "Authentication required to perform this operation.",
       },
     });
     return null;
   }
 
   // শুধুমাত্র operator অথবা admin ট্রেনে CRUD অপারেশন চালাতে পারবেন
-  if (user.role !== "operator" && user.role !== "admin") {
+  if (actor.role !== "operator" && actor.role !== "admin") {
     res.status(403).json({
       success: false,
       error: {
@@ -133,8 +117,8 @@ async function resolveTrainActor(req: Request, res: Response): Promise<TrainActo
   }
 
   return {
-    userId,
-    role: user.role,
+    userId: String(actor.userId),
+    role: actor.role,
   };
 }
 
@@ -198,7 +182,7 @@ async function getTrainById(req: Request, res: Response) {
 
 // নতুন ট্রেন যোগ করার কন্ট্রোলার (POST /api/v1/trains)
 async function createTrain(req: Request, res: Response) {
-  const actor = await resolveTrainActor(req, res);
+  const actor = resolveTrainActor(res);
   if (!actor) return;
 
   const parsed = createTrainSchema.safeParse(req.body);
@@ -237,7 +221,7 @@ async function createTrain(req: Request, res: Response) {
 
 // ট্রেন আপডেট করার কন্ট্রোলার (PATCH /api/v1/trains/:id)
 async function updateTrain(req: Request, res: Response) {
-  const actor = await resolveTrainActor(req, res);
+  const actor = resolveTrainActor(res);
   if (!actor) return;
 
   const parsed = updateTrainSchema.safeParse(req.body);
@@ -277,7 +261,7 @@ async function updateTrain(req: Request, res: Response) {
 
 // ট্রেন ডিলিট করার কন্ট্রোলার (DELETE /api/v1/trains/:id)
 async function deleteTrain(req: Request, res: Response) {
-  const actor = await resolveTrainActor(req, res);
+  const actor = resolveTrainActor(res);
   if (!actor) return;
 
   const trainId = String(req.params.id ?? "");

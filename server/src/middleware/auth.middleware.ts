@@ -30,18 +30,6 @@ export class AuthError extends Error {
   }
 }
 
-// Express রিকোয়েস্ট হেডার থেকে নিরাপদে x-user-id পড়া হচ্ছে (অবৈধ বা অনুপস্থিত হলে undefined)
-export function readHeaderUserId(req: Request): string | undefined {
-  const raw = req.headers["x-user-id"];
-  if (typeof raw === "string") {
-    return raw;
-  }
-  if (Array.isArray(raw)) {
-    return raw[0];
-  }
-  return undefined;
-}
-
 // কুকি হেডার থেকে Better Auth-এর মূল সেশন টোকেন অংশটি বের করা হচ্ছে
 function parseBetterAuthCookieToken(cookieHeader: string | undefined): string | null {
   if (!cookieHeader) {
@@ -71,58 +59,45 @@ function parseBetterAuthCookieToken(cookieHeader: string | undefined): string | 
 }
 
 /**
- * Better Auth সেশন কুকি অথবা ডেভেলপমেন্ট x-user-id হেডার থেকে প্রমাণিত ইউজার বের করে।
- * ক্লায়েন্ট থেকে পাঠানো কোনো role বিশ্বাস না করে সবসময় ডাটাবেজ থেকে ইউজার ও রোল পড়া হয়।
+ * শুধুমাত্র যাচাইকৃত Better Auth সেশন কুকি থেকে প্রমাণিত ইউজার বের করে।
+ * নিরাপত্তার কারণে x-user-id / x-operator-id হেডার পুরোপুরি উপেক্ষা করা হয় এবং
+ * সবসময় ডেটাবেজ থেকে ইউজারের সর্বশেষ রোল ও স্ট্যাটাস পড়া হয় (Zero Client Trust)।
  */
 export async function resolveActorFromHeaders(
-  cookieHeader: string | undefined,
-  headerUserId: string | undefined
+  cookieHeader: string | undefined
 ): Promise<AuthenticatedActor> {
   const sessionToken = parseBetterAuthCookieToken(cookieHeader);
-  let resolvedUserObjectId: ObjectId | null = null;
-
-  if (sessionToken) {
-    const activeSession = await sessionCollection.findOne({
-      token: sessionToken,
-      expiresAt: { $gt: new Date() },
-    });
-
-    if (!activeSession) {
-      throw new AuthError(
-        401,
-        "UNAUTHORIZED",
-        "Your session has expired or is invalid. Please sign in again."
-      );
-    }
-
-    const rawSessionUserId = String(activeSession.userId);
-    if (!ObjectId.isValid(rawSessionUserId)) {
-      throw new AuthError(
-        401,
-        "UNAUTHORIZED",
-        "Authenticated session does not reference a valid user."
-      );
-    }
-    resolvedUserObjectId = new ObjectId(rawSessionUserId);
-  } else if (headerUserId && headerUserId.trim().length > 0) {
-    const trimmedHeader = headerUserId.trim();
-    if (!ObjectId.isValid(trimmedHeader)) {
-      throw new AuthError(
-        401,
-        "UNAUTHORIZED",
-        "Valid authentication session or x-user-id header is required."
-      );
-    }
-    resolvedUserObjectId = new ObjectId(trimmedHeader);
-  }
-
-  if (!resolvedUserObjectId) {
+  if (!sessionToken) {
     throw new AuthError(
       401,
       "UNAUTHORIZED",
       "Authentication required to perform this operation."
     );
   }
+
+  const activeSession = await sessionCollection.findOne({
+    token: sessionToken,
+    expiresAt: { $gt: new Date() },
+  });
+
+  if (!activeSession) {
+    throw new AuthError(
+      401,
+      "UNAUTHORIZED",
+      "Your session has expired or is invalid. Please sign in again."
+    );
+  }
+
+  const rawSessionUserId = String(activeSession.userId);
+  if (!ObjectId.isValid(rawSessionUserId)) {
+    throw new AuthError(
+      401,
+      "UNAUTHORIZED",
+      "Authenticated session does not reference a valid user."
+    );
+  }
+
+  const resolvedUserObjectId = new ObjectId(rawSessionUserId);
 
   const user = await userCollection.findOne({ _id: resolvedUserObjectId });
   if (!user) {
@@ -156,10 +131,7 @@ export async function resolveActorFromHeaders(
 export function requireRole(allowedRoles: readonly UserRole[]) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const actor = await resolveActorFromHeaders(
-        req.headers.cookie,
-        readHeaderUserId(req)
-      );
+      const actor = await resolveActorFromHeaders(req.headers.cookie);
 
       if (!allowedRoles.includes(actor.role)) {
         res.status(403).json({
@@ -173,7 +145,7 @@ export function requireRole(allowedRoles: readonly UserRole[]) {
       }
 
       // কন্ট্রোলার যেন পুনরায় ডাটাবেজ কুয়েরি না করে প্রমাণিত ইউজার পায় সেজন্য res.locals-এ actor সংরক্ষণ করা হলো
-      (res.locals as { actor?: AuthenticatedActor }).actor = actor;
+      res.locals.actor = actor;
       next();
     } catch (error: unknown) {
       if (error instanceof AuthError) {

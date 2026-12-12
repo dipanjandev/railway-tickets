@@ -30,17 +30,6 @@ function handleBookingError(res: Response, error: unknown, fallbackMessage: stri
   });
 }
 
-function readHeaderUserId(req: Request): string | undefined {
-  const raw = req.headers["x-user-id"];
-  if (typeof raw === "string") {
-    return raw;
-  }
-  if (Array.isArray(raw)) {
-    return raw[0];
-  }
-  return undefined;
-}
-
 function readQueryString(value: unknown): string | undefined {
   if (typeof value === "string") {
     const trimmed = value.trim();
@@ -59,10 +48,7 @@ function readRouteParam(value: string | string[] | undefined): string {
 // POST /api/v1/bookings (এবং /lock) — নতুন আনপেইড বুকিং সেভ করার কন্ট্রোলার
 async function createBooking(req: Request, res: Response): Promise<void> {
   try {
-    const actor = await bookingService.resolveBookingActor(
-      req.headers.cookie,
-      readHeaderUserId(req)
-    );
+    const actor = await bookingService.resolveBookingActor(req.headers.cookie);
 
     const parsed = createBookingBodySchema.safeParse(req.body);
     if (!parsed.success) {
@@ -90,10 +76,7 @@ async function createBooking(req: Request, res: Response): Promise<void> {
 // GET /api/v1/bookings (ও /my-bookings, /my-tickets) — ইউজারের নিজের বুকিং তালিকা দেখার কন্ট্রোলার
 async function getMyBookings(req: Request, res: Response): Promise<void> {
   try {
-    const actor = await bookingService.resolveBookingActor(
-      req.headers.cookie,
-      readHeaderUserId(req)
-    );
+    const actor = await bookingService.resolveBookingActor(req.headers.cookie);
 
     const parsedQuery = listBookingsQuerySchema.safeParse({
       status: readQueryString(req.query.status),
@@ -127,10 +110,7 @@ async function getMyBookings(req: Request, res: Response): Promise<void> {
 // GET /api/v1/bookings/train/:trainId — নির্দিষ্ট একটি ট্রেনের সব বুকিং দেখার কন্ট্রোলার (অপারেটর ও অ্যাডমিন)
 async function getBookingsByTrainId(req: Request, res: Response): Promise<void> {
   try {
-    const actor = await bookingService.resolveBookingActor(
-      req.headers.cookie,
-      readHeaderUserId(req)
-    );
+    const actor = await bookingService.resolveBookingActor(req.headers.cookie);
 
     const parsedQuery = listTrainBookingsQuerySchema.safeParse({
       journeyDate: readQueryString(req.query.journeyDate),
@@ -169,10 +149,7 @@ async function getBookingsByTrainId(req: Request, res: Response): Promise<void> 
 // GET /api/v1/bookings/:id — নির্দিষ্ট একটি বুকিং দেখার কন্ট্রোলার
 async function getBookingById(req: Request, res: Response): Promise<void> {
   try {
-    const actor = await bookingService.resolveBookingActor(
-      req.headers.cookie,
-      readHeaderUserId(req)
-    );
+    const actor = await bookingService.resolveBookingActor(req.headers.cookie);
 
     const bookingId = readRouteParam(req.params.id);
     const booking = await bookingService.getBookingById(bookingId, actor);

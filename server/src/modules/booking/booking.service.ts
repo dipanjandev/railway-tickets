@@ -168,15 +168,14 @@ function buildSeatKey(coachName: string, seatNumber: string): string {
 }
 
 /**
- * শেয়ার্ড auth মিডলওয়্যারের সাহায্যে Better Auth সেশন কুকি অথবা x-user-id হেডার থেকে প্রমাণিত ইউজার বের করে।
+ * শেয়ার্ড auth মিডলওয়্যারের সাহায্যে যাচাইকৃত Better Auth সেশন কুকি থেকে প্রমাণিত ইউজার বের করে।
  * বুকিং সার্ভিসের নিজস্ব এরর ফরম্যাট বজায় রাখতে AuthError-কে BookingServiceError-এ রূপান্তর করা হয়।
  */
 export async function resolveBookingActor(
-  cookieHeader: string | undefined,
-  headerUserId: string | undefined
+  cookieHeader: string | undefined
 ): Promise<BookingActor> {
   try {
-    return await resolveActorFromHeaders(cookieHeader, headerUserId);
+    return await resolveActorFromHeaders(cookieHeader);
   } catch (error: unknown) {
     if (error instanceof AuthError) {
       throw new BookingServiceError(error.statusCode, error.code, error.message);
