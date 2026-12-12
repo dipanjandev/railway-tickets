@@ -1,10 +1,23 @@
 import { ObjectId, type Filter, type WithId } from "mongodb";
+import { withMongoTransaction } from "../../config/db.ts";
 import {
   userCollection,
   type IUser,
   type PublicUserDTO,
   type UserRole,
 } from "./user.model.ts";
+
+export class UserServiceError extends Error {
+  statusCode: number;
+  code: string;
+
+  constructor(statusCode: number, code: string, message: string) {
+    super(message);
+    this.name = "UserServiceError";
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
 
 export interface LoadUsersQuery {
   search?: string;
@@ -77,29 +90,75 @@ const loadAllUsers = async (
 };
 
 // অ্যাডমিন প্যানেল থেকে নির্দিষ্ট ইউজারের রোল ("user" | "operator" | "admin") আপডেট করার সার্ভিস
+// নিজের অ্যাডমিন রোল কমানো বা সিস্টেমের শেষ সক্রিয় অ্যাডমিনকে ডিমোট করা সুরক্ষার জন্য ব্লক করা হয়েছে
 const updateUserRole = async (
   userId: string,
-  role: UserRole
+  role: UserRole,
+  actorUserId?: ObjectId
 ): Promise<PublicUserDTO | null> => {
   if (!ObjectId.isValid(userId)) {
     return null;
   }
 
-  const updated = await userCollection.findOneAndUpdate(
-    { _id: new ObjectId(userId) },
-    {
-      $set: {
-        role,
-        updatedAt: new Date(),
-      },
-    },
-    {
-      returnDocument: "after",
-      projection: USER_PUBLIC_PROJECTION,
-    }
-  );
+  const targetUserId = new ObjectId(userId);
 
-  return updated ? toPublicUser(updated) : null;
+  // ১. কোনো অ্যাডমিন যেন দুর্ঘটনাবশত নিজের অ্যাডমিন রোল নিজে সরিয়ে লকআউট না হন
+  if (actorUserId && actorUserId.equals(targetUserId) && role !== "admin") {
+    throw new UserServiceError(
+      403,
+      "SELF_ROLE_CHANGE_FORBIDDEN",
+      "Admins cannot demote their own role."
+    );
+  }
+
+  return withMongoTransaction(async (session) => {
+    const sessionOpts = session ? { session } : undefined;
+    const targetUser = await userCollection.findOne(
+      { _id: targetUserId },
+      sessionOpts
+    );
+
+    if (!targetUser) {
+      return null;
+    }
+
+    // ২. বর্তমান অ্যাডমিনকে ডিমোট করতে চাইলে সিস্টেমে অন্তত আরও একজন অ্যাডমিন অবশিষ্ট থাকতে হবে
+    const currentRole: UserRole = targetUser.role ?? "user";
+    if (currentRole === "admin" && role !== "admin") {
+      const remainingAdminCount = await userCollection.countDocuments(
+        {
+          role: "admin",
+          _id: { $ne: targetUserId },
+        },
+        sessionOpts
+      );
+
+      if (remainingAdminCount === 0) {
+        throw new UserServiceError(
+          409,
+          "LAST_ADMIN_PROTECTED",
+          "Cannot demote the last remaining admin account."
+        );
+      }
+    }
+
+    const updated = await userCollection.findOneAndUpdate(
+      { _id: targetUserId },
+      {
+        $set: {
+          role,
+          updatedAt: new Date(),
+        },
+      },
+      {
+        returnDocument: "after",
+        projection: USER_PUBLIC_PROJECTION,
+        ...(session ? { session } : {}),
+      }
+    );
+
+    return updated ? toPublicUser(updated) : null;
+  });
 };
 
 export default {

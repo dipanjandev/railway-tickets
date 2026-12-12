@@ -172,6 +172,8 @@ export function requireRole(allowedRoles: readonly UserRole[]) {
         return;
       }
 
+      // কন্ট্রোলার যেন পুনরায় ডাটাবেজ কুয়েরি না করে প্রমাণিত ইউজার পায় সেজন্য res.locals-এ actor সংরক্ষণ করা হলো
+      (res.locals as { actor?: AuthenticatedActor }).actor = actor;
       next();
     } catch (error: unknown) {
       if (error instanceof AuthError) {
