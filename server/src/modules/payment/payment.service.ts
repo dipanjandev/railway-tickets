@@ -1,9 +1,16 @@
-import { ObjectId } from "mongodb";
+import { ObjectId, type Filter } from "mongodb";
 import SSLCommerzPayment from "sslcommerz-lts";
 import "dotenv/config";
 import { withMongoTransaction } from "../../config/db.ts";
 import { bookingCollection } from "../booking/booking.model.ts";
-import { paymentCollection } from "./payment.model.ts";
+import { userCollection } from "../user/user.model.ts";
+import {
+  paymentCollection,
+  type IPayment,
+  type PaymentCurrency,
+  type PaymentProvider,
+  type PaymentStatus,
+} from "./payment.model.ts";
 
 // ভ্যালিডেশন ব্যর্থতার কারণ কন্ট্রোলারে পাঠানোর জন্য কাস্টম এরর ক্লাস
 export class PaymentValidationError extends Error {
@@ -14,6 +21,41 @@ export class PaymentValidationError extends Error {
     this.name = "PaymentValidationError";
     this.reason = reason;
   }
+}
+
+export interface PaymentUserSummary {
+  name: string;
+  email: string;
+}
+
+export interface PaymentBookingSummary {
+  pnr: string | null;
+  trainNumber: string;
+  trainName: string;
+  journeyDate: string;
+  fromStationName: string;
+  toStationName: string;
+  status: string;
+  seatCount: number;
+}
+
+export interface PaymentListItemDTO {
+  id: string;
+  bookingId: string;
+  userId: string;
+  provider: PaymentProvider;
+  providerTransactionId: string;
+  providerValidationId?: string;
+  status: PaymentStatus;
+  amount: number;
+  currency: PaymentCurrency;
+  bankTransactionId?: string;
+  cardType?: string;
+  paidAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  user: PaymentUserSummary | null;
+  booking: PaymentBookingSummary | null;
 }
 
 export interface VerifiedPaymentResult {
@@ -32,10 +74,107 @@ export const getSSLCz = () => {
   );
 };
 
-const loadAllPayments = async () => {
-  const cursor = paymentCollection.find();
-  const result = await cursor.toArray();
-  return result;
+// কোনো পেজিনেশন বা লিমিট ছাড়াই সমস্ত (অথবা নির্দিষ্ট ইউজারের) পেমেন্ট ও সংশ্লিষ্ট ইউজার/বুকিং তথ্য লোড করা হচ্ছে
+const loadAllPayments = async (
+  filterUserId?: ObjectId,
+): Promise<PaymentListItemDTO[]> => {
+  const query: Filter<IPayment> = filterUserId ? { userId: filterUserId } : {};
+
+  const payments = await paymentCollection
+    .find(query)
+    .sort({ createdAt: -1 })
+    .toArray();
+
+  if (payments.length === 0) {
+    return [];
+  }
+
+  // N+1 কুয়েরি এড়াতে সব ইউজার ও বুকিং আইডি একসাথে ব্যাচ ($in) কুয়েরিতে আনা হচ্ছে
+  const uniqueUserIds = Array.from(
+    new Map(
+      payments.map((item) => [String(item.userId), item.userId]),
+    ).values(),
+  );
+  const uniqueBookingIds = Array.from(
+    new Map(
+      payments.map((item) => [String(item.bookingId), item.bookingId]),
+    ).values(),
+  );
+
+  const [users, bookings] = await Promise.all([
+    userCollection
+      .find(
+        { _id: { $in: uniqueUserIds } },
+        { projection: { name: 1, email: 1 } },
+      )
+      .toArray(),
+    bookingCollection
+      .find(
+        { _id: { $in: uniqueBookingIds } },
+        {
+          projection: {
+            pnr: 1,
+            trainNumber: 1,
+            trainName: 1,
+            journeyDate: 1,
+            fromStation: 1,
+            toStation: 1,
+            status: 1,
+            seatCount: 1,
+          },
+        },
+      )
+      .toArray(),
+  ]);
+
+  const userMap = new Map<string, PaymentUserSummary>(
+    users.map((u) => [
+      String(u._id),
+      {
+        name: u.name,
+        email: u.email,
+      },
+    ]),
+  );
+
+  const bookingMap = new Map<string, PaymentBookingSummary>(
+    bookings.map((b) => [
+      String(b._id),
+      {
+        pnr: b.pnr ?? null,
+        trainNumber: b.trainNumber,
+        trainName: b.trainName,
+        journeyDate: b.journeyDate,
+        fromStationName: b.fromStation?.name ?? "—",
+        toStationName: b.toStation?.name ?? "—",
+        status: b.status,
+        seatCount: b.seatCount,
+      },
+    ]),
+  );
+
+  return payments.map((payment) => ({
+    id: String(payment._id),
+    bookingId: String(payment.bookingId),
+    userId: String(payment.userId),
+    provider: payment.provider,
+    providerTransactionId: payment.providerTransactionId,
+    ...(payment.providerValidationId
+      ? { providerValidationId: payment.providerValidationId }
+      : {}),
+    status: payment.status,
+    amount: payment.amount,
+    currency: payment.currency,
+    ...(payment.bankTransactionId
+      ? { bankTransactionId: payment.bankTransactionId }
+      : {}),
+    ...(payment.cardType ? { cardType: payment.cardType } : {}),
+    ...(payment.paidAt ? { paidAt: payment.paidAt.toISOString() } : {}),
+    createdAt: payment.createdAt.toISOString(),
+    updatedAt: payment.updatedAt.toISOString(),
+    user: userMap.get(String(payment.userId)) ?? null,
+    booking: bookingMap.get(String(payment.bookingId)) ?? null,
+  }));
 };
 
 // SSLCommerz থেকে পাওয়া val_id যাচাই করে ট্রানজ্যাকশনের ভেতর বুকিং কনফার্ম ও পেমেন্ট সেভ করা হচ্ছে

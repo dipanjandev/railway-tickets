@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import { ObjectId } from "mongodb";
+import { requireRole } from "../../middleware/auth.middleware.ts";
 import { bookingCollection } from "../booking/booking.model.ts";
 import paymentControler from "./payment.controler.ts";
 import { getSSLCz } from "./payment.service.ts";
@@ -44,7 +45,12 @@ interface PaymentInitRequestBody {
 
 export const paymentRouter = Router();
 
-paymentRouter.get("/", paymentControler.getAllPayments);
+// অ্যাডমিন/অপারেটর সব পেমেন্ট এবং সাধারণ যাত্রী কেবল নিজের পেমেন্ট তালিকা দেখতে পারবেন
+paymentRouter.get(
+  "/",
+  requireRole(["admin", "operator", "user"]),
+  paymentControler.getAllPayments,
+);
 
 // ক্লায়েন্ট সাইড থেকে POST বডিতে আসা bookingId দিয়ে ডেটাবেস থেকে বুকিং বের করে মোট ভাড়া ও ইউনিক tran_id তৈরি করে SSLCommerz সেশন শুরু করা হচ্ছে
 paymentRouter.post("/init", async (req: Request, res: Response) => {

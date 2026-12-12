@@ -4,9 +4,38 @@ import paymentService, { PaymentValidationError } from "./payment.service.ts";
 const getClientHost = () =>
   process.env.CLIENT_HOST_URL ?? "http://localhost:3000";
 
-const getAllPayments = async (_req: Request, res: Response) => {
-  const payments = await paymentService.loadAllPayments();
-  res.send({ data: payments });
+// GET /api/v1/payments — admin/operator-এর জন্য সব পেমেন্ট ও user-এর জন্য কেবল নিজের পেমেন্ট তালিকা রিটার্ন করে
+const getAllPayments = async (_req: Request, res: Response): Promise<void> => {
+  const actor = res.locals.actor;
+  if (!actor) {
+    res.status(401).json({
+      success: false,
+      error: {
+        code: "UNAUTHORIZED",
+        message: "Authentication required to access payment records.",
+      },
+    });
+    return;
+  }
+
+  try {
+    const filterUserId = actor.role === "user" ? actor.userId : undefined;
+    const payments = await paymentService.loadAllPayments(filterUserId);
+
+    res.status(200).json({
+      success: true,
+      data: payments,
+    });
+  } catch (error: unknown) {
+    console.error("Failed to fetch payment records:", error);
+    res.status(500).json({
+      success: false,
+      error: {
+        code: "INTERNAL_SERVER_ERROR",
+        message: "Failed to load payment records from database.",
+      },
+    });
+  }
 };
 
 // ব্রাউজার /success রিডাইরেক্ট এবং ব্যাকগ্রাউন্ড /ipn নোটিফিকেশন—উভয় রিকোয়েস্ট নিরাপদে হ্যান্ডেল করা হচ্ছে
