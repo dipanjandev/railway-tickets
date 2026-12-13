@@ -28,24 +28,39 @@ export function AdminPaymentsClient() {
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [reloadNonce, setReloadNonce] = useState<number>(0)
+  const [page, setPage] = useState(1)
 
   // পেজ লোড ও ম্যানুয়াল রিফ্রেশে GET /api/v1/payments থেকে সব পেমেন্ট আনা হচ্ছে
   useEffect(() => {
     let isMounted = true
     const isManualRefresh = reloadNonce > 0
 
-    apiFetch<AdminPaymentRecord[]>("/payments")
+    apiFetch<
+      {
+        payments: AdminPaymentRecord[]
+        pagination: {
+          page: number
+          limit: number
+          total: number
+          totalPages: number
+          hasNextPage: boolean
+          hasPrevPage: boolean
+        }
+      }
+      // AdminPaymentRecord[]
+    >(`/payments?page=${page}&limit=20`)
       .then((data) => {
+        console.log("pageination information :", data)
         if (!isMounted) {
           return
         }
-        setPayments(data)
+        setPayments(data.payments)
         setErrorMessage(null)
 
         if (isManualRefresh) {
           toast.add({
             title: "Payments refreshed",
-            description: `Loaded ${data.length} payment transaction(s).`,
+            description: `Loaded ${data.payments.length} payment transaction(s).`,
             type: "success",
           })
         }
@@ -77,7 +92,7 @@ export function AdminPaymentsClient() {
     return () => {
       isMounted = false
     }
-  }, [reloadNonce])
+  }, [page, reloadNonce])
 
   function handleRefresh(): void {
     setIsLoading(true)
@@ -147,7 +162,8 @@ export function AdminPaymentsClient() {
               All Payment Transactions
             </CardTitle>
             <CardDescription>
-              Showing all recorded SSLCommerz transactions in chronological order.
+              Showing all recorded SSLCommerz transactions in chronological
+              order.
             </CardDescription>
           </div>
 

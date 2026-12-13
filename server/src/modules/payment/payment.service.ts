@@ -58,6 +58,27 @@ export interface PaymentListItemDTO {
   booking: PaymentBookingSummary | null;
 }
 
+export interface LoadPaymentsQuery {
+  filterUserId?: ObjectId;
+  page: number;
+  limit: number;
+  status?: PaymentStatus;
+}
+
+export interface PaymentPaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPrevPage: boolean;
+}
+
+export interface PaginatedPaymentsDTO {
+  payments: PaymentListItemDTO[];
+  pagination: PaymentPaginationMeta;
+}
+
 export interface VerifiedPaymentResult {
   tranId: string;
   valId: string;
@@ -74,19 +95,49 @@ export const getSSLCz = () => {
   );
 };
 
-// কোনো পেজিনেশন বা লিমিট ছাড়াই সমস্ত (অথবা নির্দিষ্ট ইউজারের) পেমেন্ট ও সংশ্লিষ্ট ইউজার/বুকিং তথ্য লোড করা হচ্ছে
-const loadAllPayments = async (
-  filterUserId?: ObjectId,
-): Promise<PaymentListItemDTO[]> => {
-  const query: Filter<IPayment> = filterUserId ? { userId: filterUserId } : {};
+// পেজিনেশন (page, limit) ও ঐচ্ছিক status ফিল্টারসহ পেমেন্ট এবং সংশ্লিষ্ট ইউজার/বুকিং তথ্য লোড করা হচ্ছে
+const loadAllPayments = async ({
+  filterUserId,
+  page,
+  limit,
+  status,
+}: LoadPaymentsQuery): Promise<PaginatedPaymentsDTO> => {
+  const query: Filter<IPayment> = {};
+  if (filterUserId) {
+    query.userId = filterUserId;
+  }
+  if (status) {
+    query.status = status;
+  }
 
-  const payments = await paymentCollection
-    .find(query)
-    .sort({ createdAt: -1 })
-    .toArray();
+  const skip = (page - 1) * limit;
+
+  // মোট রেকর্ড সংখ্যা এবং বর্তমান পেজের স্লাইস সমান্তরালভাবে আনা হচ্ছে
+  const [total, payments] = await Promise.all([
+    paymentCollection.countDocuments(query),
+    paymentCollection
+      .find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .toArray(),
+  ]);
+
+  const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
+  const pagination: PaymentPaginationMeta = {
+    page,
+    limit,
+    total,
+    totalPages,
+    hasNextPage: page < totalPages,
+    hasPrevPage: page > 1 && totalPages > 0,
+  };
 
   if (payments.length === 0) {
-    return [];
+    return {
+      payments: [],
+      pagination,
+    };
   }
 
   // N+1 কুয়েরি এড়াতে সব ইউজার ও বুকিং আইডি একসাথে ব্যাচ ($in) কুয়েরিতে আনা হচ্ছে
@@ -153,28 +204,31 @@ const loadAllPayments = async (
     ]),
   );
 
-  return payments.map((payment) => ({
-    id: String(payment._id),
-    bookingId: String(payment.bookingId),
-    userId: String(payment.userId),
-    provider: payment.provider,
-    providerTransactionId: payment.providerTransactionId,
-    ...(payment.providerValidationId
-      ? { providerValidationId: payment.providerValidationId }
-      : {}),
-    status: payment.status,
-    amount: payment.amount,
-    currency: payment.currency,
-    ...(payment.bankTransactionId
-      ? { bankTransactionId: payment.bankTransactionId }
-      : {}),
-    ...(payment.cardType ? { cardType: payment.cardType } : {}),
-    ...(payment.paidAt ? { paidAt: payment.paidAt.toISOString() } : {}),
-    createdAt: payment.createdAt.toISOString(),
-    updatedAt: payment.updatedAt.toISOString(),
-    user: userMap.get(String(payment.userId)) ?? null,
-    booking: bookingMap.get(String(payment.bookingId)) ?? null,
-  }));
+  return {
+    payments: payments.map((payment) => ({
+      id: String(payment._id),
+      bookingId: String(payment.bookingId),
+      userId: String(payment.userId),
+      provider: payment.provider,
+      providerTransactionId: payment.providerTransactionId,
+      ...(payment.providerValidationId
+        ? { providerValidationId: payment.providerValidationId }
+        : {}),
+      status: payment.status,
+      amount: payment.amount,
+      currency: payment.currency,
+      ...(payment.bankTransactionId
+        ? { bankTransactionId: payment.bankTransactionId }
+        : {}),
+      ...(payment.cardType ? { cardType: payment.cardType } : {}),
+      ...(payment.paidAt ? { paidAt: payment.paidAt.toISOString() } : {}),
+      createdAt: payment.createdAt.toISOString(),
+      updatedAt: payment.updatedAt.toISOString(),
+      user: userMap.get(String(payment.userId)) ?? null,
+      booking: bookingMap.get(String(payment.bookingId)) ?? null,
+    })),
+    pagination,
+  };
 };
 
 // SSLCommerz থেকে পাওয়া val_id যাচাই করে ট্রানজ্যাকশনের ভেতর বুকিং কনফার্ম ও পেমেন্ট সেভ করা হচ্ছে
