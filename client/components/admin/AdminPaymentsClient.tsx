@@ -10,9 +10,30 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+
+import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination"
+
 import { toast } from "@/components/ui/toast"
 import { apiFetch } from "@/lib/api-client"
-import type { AdminPaymentRecord } from "@/types/payment"
+import type {
+  AdminPaymentRecord,
+  PaginatedPaymentsResponse,
+  PaymentPaginationMeta,
+} from "@/types/payment"
 import {
   AlertTriangle,
   Banknote,
@@ -22,39 +43,34 @@ import {
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
-// অ্যাডমিন প্যানেলে ব্যাকএন্ড থেকে সব পেমেন্ট ডেটা লোড করে স্ট্যাটস ও টেবিল দেখানোর ক্লায়েন্ট কন্টেইনার
+const LIMIT_OPTIONS: readonly number[] = [10, 20, 50, 100]
+
+// অ্যাডমিন প্যানেলে ব্যাকএন্ড থেকে পেজিনেশনসহ পেমেন্ট ডেটা লোড করে স্ট্যাটস ও টেবিল দেখানোর ক্লায়েন্ট কন্টেইনার
 export function AdminPaymentsClient() {
   const [payments, setPayments] = useState<AdminPaymentRecord[]>([])
+  const [pagination, setPagination] = useState<PaymentPaginationMeta | null>(
+    null
+  )
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [reloadNonce, setReloadNonce] = useState<number>(0)
-  const [page, setPage] = useState(1)
+  const [page, setPage] = useState<number>(1)
+  const [limit, setLimit] = useState<number>(10)
 
-  // পেজ লোড ও ম্যানুয়াল রিফ্রেশে GET /api/v1/payments থেকে সব পেমেন্ট আনা হচ্ছে
+  // console.log("pagination log", pagination)
+
+  // পেজ লোড, পেজ/লিমিট পরিবর্তন ও ম্যানুয়াল রিফ্রেশে GET /api/v1/payments থেকে পেমেন্ট আনা হচ্ছে
   useEffect(() => {
     let isMounted = true
     const isManualRefresh = reloadNonce > 0
 
-    apiFetch<
-      {
-        payments: AdminPaymentRecord[]
-        pagination: {
-          page: number
-          limit: number
-          total: number
-          totalPages: number
-          hasNextPage: boolean
-          hasPrevPage: boolean
-        }
-      }
-      // AdminPaymentRecord[]
-    >(`/payments?page=${page}&limit=20`)
+    apiFetch<PaginatedPaymentsResponse>(`/payments?page=${page}&limit=${limit}`)
       .then((data) => {
-        console.log("pageination information :", data)
         if (!isMounted) {
           return
         }
         setPayments(data.payments)
+        setPagination(data.pagination)
         setErrorMessage(null)
 
         if (isManualRefresh) {
@@ -92,7 +108,7 @@ export function AdminPaymentsClient() {
     return () => {
       isMounted = false
     }
-  }, [page, reloadNonce])
+  }, [page, limit, reloadNonce])
 
   function handleRefresh(): void {
     setIsLoading(true)
@@ -100,7 +116,41 @@ export function AdminPaymentsClient() {
     setReloadNonce((prev) => prev + 1)
   }
 
-  // সব পেমেন্টের সংক্ষিপ্ত সারসংক্ষেপ হিসাব
+  // প্রতি পেজে দেখানোর সংখ্যা (limit) বদলালে লোডিং স্টেট চালু করে পেজ ১-এ রিসেট করা হচ্ছে
+  function handleLimitChange(nextValue: string | null): void {
+    if (!nextValue) {
+      return
+    }
+    const parsedLimit = Number(nextValue)
+    if (
+      !Number.isFinite(parsedLimit) ||
+      parsedLimit < 1 ||
+      parsedLimit === limit
+    ) {
+      return
+    }
+    setIsLoading(true)
+    setErrorMessage(null)
+    setLimit(parsedLimit)
+    setPage(1)
+  }
+
+  function handlePageChange(nextPage: number) {
+    const totalPage = pagination?.totalPages ?? 1
+    if (
+      isLoading ||
+      nextPage < 1 ||
+      nextPage > totalPage ||
+      nextPage === page
+    ) {
+      return
+    }
+    setIsLoading(true)
+    setErrorMessage(null)
+    setPage(nextPage)
+  }
+
+  // মোট ট্রানজেকশন (pagination.total) ও বর্তমান পেজের পেমেন্ট সারসংক্ষেপ হিসাব
   const summaryStats = useMemo(() => {
     let paidCount = 0
     let failedOrCancelledCount = 0
@@ -116,12 +166,23 @@ export function AdminPaymentsClient() {
     }
 
     return {
-      totalCount: payments.length,
+      totalCount: pagination?.total ?? payments.length,
       paidCount,
       failedOrCancelledCount,
       totalPaidRevenue,
     }
-  }, [payments])
+  }, [payments, pagination])
+
+  const cardSubtitle = pagination
+    ? `Showing page ${pagination.page} of ${Math.max(pagination.totalPages, 1)} (${pagination.total} total transaction${pagination.total === 1 ? "" : "s"}).`
+    : "Showing recorded SSLCommerz transactions in chronological order."
+
+  // ব্যাকএন্ডের totalPages সংখ্যা থেকে ১, ২, ৩... পেজ নম্বরের অ্যারে তৈরি করা হচ্ছে
+  const totalPages = pagination?.totalPages ?? 0
+  const pageNumbers = Array.from(
+    { length: totalPages },
+    (_, index) => index + 1
+  )
 
   return (
     <div className="space-y-6">
@@ -134,21 +195,21 @@ export function AdminPaymentsClient() {
           icon={ReceiptText}
         />
         <StatCard
-          label="Paid Revenue"
+          label="Paid Revenue (Page)"
           value={`৳${summaryStats.totalPaidRevenue.toLocaleString("en-US")}`}
-          hint="Sum of verified PAID transactions"
+          hint="Sum of PAID transactions on this page"
           icon={Banknote}
         />
         <StatCard
-          label="Successful Payments"
+          label="Successful (Page)"
           value={summaryStats.paidCount}
-          hint="Verified by SSLCommerz gateway"
+          hint="Verified PAID items on this page"
           icon={CheckCircle2}
         />
         <StatCard
-          label="Failed / Cancelled"
+          label="Failed / Cancelled (Page)"
           value={summaryStats.failedOrCancelledCount}
-          hint="Incomplete or aborted checkouts"
+          hint="Incomplete checkouts on this page"
           icon={AlertTriangle}
           iconClassName="text-amber-600"
         />
@@ -161,26 +222,52 @@ export function AdminPaymentsClient() {
             <CardTitle className="text-lg font-bold text-slate-900">
               All Payment Transactions
             </CardTitle>
-            <CardDescription>
-              Showing all recorded SSLCommerz transactions in chronological
-              order.
-            </CardDescription>
+            <CardDescription>{cardSubtitle}</CardDescription>
           </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleRefresh}
-            disabled={isLoading}
-            className="w-fit border-slate-200 text-slate-700 hover:bg-emerald-50 hover:text-emerald-900"
-          >
-            <RefreshCw
-              aria-hidden="true"
-              className={isLoading ? "h-4 w-4 animate-spin" : "h-4 w-4"}
-            />
-            <span>Refresh</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* প্রতি পেজে রো সংখ্যা নির্বাচনের ড্রপডাউন */}
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-slate-600">
+                Rows per page
+              </span>
+              <Select
+                value={String(limit)}
+                onValueChange={handleLimitChange}
+                disabled={isLoading}
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-label="Rows per page"
+                  className="w-20 border-slate-200 bg-white text-slate-700"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {LIMIT_OPTIONS.map((option) => (
+                    <SelectItem key={option} value={String(option)}>
+                      {option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleRefresh}
+              disabled={isLoading}
+              className="w-fit border-slate-200 text-slate-700 hover:bg-emerald-50 hover:text-emerald-900"
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={isLoading ? "h-4 w-4 animate-spin" : "h-4 w-4"}
+              />
+              <span>Refresh</span>
+            </Button>
+          </div>
         </CardHeader>
 
         <CardContent className="p-0">
@@ -192,6 +279,74 @@ export function AdminPaymentsClient() {
           />
         </CardContent>
       </Card>
+
+      {/* পেজিনেশন এর লজিক */}
+      {pagination && pagination.totalPages > 1 ? (
+        <Pagination>
+          <PaginationContent>
+            {/* আগের পেজে যাওয়ার বাটন */}
+            <PaginationItem>
+              <PaginationPrevious
+                href="#"
+                aria-disabled={!pagination.hasPrevPage || isLoading}
+                tabIndex={!pagination.hasPrevPage || isLoading ? -1 : undefined}
+                className={
+                  !pagination.hasPrevPage || isLoading
+                    ? "pointer-events-none opacity-50"
+                    : "cursor-pointer"
+                }
+                onClick={(e) => {
+                  e.preventDefault()
+                  if (pagination.hasPrevPage && !isLoading) {
+                    handlePageChange(page - 1)
+                  }
+                }}
+              />
+            </PaginationItem>
+
+            {/* pageNumbers অ্যারের ওপর .map() চালিয়ে ডায়নামিক পেজ নম্বর */}
+            {pageNumbers.map((pageNumber) => (
+              <PaginationItem key={pageNumber}>
+                <PaginationLink
+                  href="#"
+                  isActive={pageNumber === page}
+                  className={
+                    isLoading
+                      ? "pointer-events-none opacity-50"
+                      : "cursor-pointer"
+                  }
+                  onClick={(e) => {
+                    e.preventDefault()
+                    handlePageChange(pageNumber)
+                  }}
+                >
+                  {pageNumber}
+                </PaginationLink>
+              </PaginationItem>
+            ))}
+
+            {/* পরের পেজে যাওয়ার বাটন */}
+            <PaginationItem>
+              <PaginationNext
+                href="#"
+                aria-disabled={!pagination.hasNextPage || isLoading}
+                tabIndex={!pagination.hasNextPage || isLoading ? -1 : undefined}
+                className={
+                  !pagination.hasNextPage || isLoading
+                    ? "pointer-events-none opacity-50"
+                    : "cursor-pointer"
+                }
+                onClick={(e) => {
+                  e.preventDefault()
+                  if (pagination.hasNextPage && !isLoading) {
+                    handlePageChange(page + 1)
+                  }
+                }}
+              />
+            </PaginationItem>
+          </PaginationContent>
+        </Pagination>
+      ) : null}
     </div>
   )
 }

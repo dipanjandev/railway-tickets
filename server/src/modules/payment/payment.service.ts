@@ -110,6 +110,7 @@ const loadAllPayments = async ({
     query.status = status;
   }
 
+  // এখানে স্কিপ করা হয়েছে?
   const skip = (page - 1) * limit;
 
   // মোট রেকর্ড সংখ্যা এবং বর্তমান পেজের স্লাইস সমান্তরালভাবে আনা হচ্ছে

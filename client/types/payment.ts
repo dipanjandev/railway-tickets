@@ -44,3 +44,18 @@ export interface AdminPaymentRecord {
   user: PaymentUserSummary | null
   booking: PaymentBookingSummary | null
 }
+
+// ব্যাকএন্ড GET /api/v1/payments-এর পেজিনেশন মেটাডেটা ও পূর্ণাঙ্গ রেসপন্স টাইপ
+export interface PaymentPaginationMeta {
+  page: number
+  limit: number
+  total: number
+  totalPages: number
+  hasNextPage: boolean
+  hasPrevPage: boolean
+}
+
+export interface PaginatedPaymentsResponse {
+  payments: AdminPaymentRecord[]
+  pagination: PaymentPaginationMeta
+}
